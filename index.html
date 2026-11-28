@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Gestione Contratti di Affitto</title>
-    <link rel="stylesheet" href="styles.css?v=55">
+    <link rel="stylesheet" href="styles.css?v=57">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
@@ -675,43 +675,12 @@
             <div class="page-header">
                 <div>
                     <h1>Scadenze</h1>
-                    <p class="page-subtitle" id="scadenzeFirmaSubtitle">Scadenze dei servizi di firma digitale</p>
+                    <p class="page-subtitle" id="scadenzeFirmaSubtitle">Scadenze Firma Digitale non scadute, dalla più imminente</p>
                 </div>
-            </div>
-
-            <div class="stats-grid">
-                <div class="stat-card stat-orange" style="grid-column:span 2">
-                    <div class="stat-icon"><i class="fas fa-hourglass-half"></i></div>
-                    <div class="stat-info">
-                        <span class="stat-value" id="statFirmaNonScadute">0</span>
-                        <span class="stat-label">Non Scadute</span>
-                        <div class="stat-mini">
-                            <span><strong id="statFirmaScadute">0</strong> scadute</span>
-                            <span><strong id="statFirmaEntro20">0</strong> entro 20 gg</span>
-                        </div>
-                    </div>
-                </div>
-                <div class="stat-card stat-blue" style="grid-column:span 2">
-                    <div class="stat-icon"><i class="fas fa-id-card-clip"></i></div>
-                    <div class="stat-info">
-                        <span class="stat-value" id="statFirmaTotale">0</span>
-                        <span class="stat-label">Servizi</span>
-                    </div>
-                </div>
-            </div>
-
-            <div class="filters-bar">
-                <div class="filter-group">
-                    <select id="filterFirmaScadenzaTipo" class="filter-select" onchange="renderScadenzeFirma()">
-                        <option value="tutte">Tutte le scadenze</option>
-                        <option value="firma">Scadenza Firma</option>
-                        <option value="restituzione">Restituzione</option>
-                    </select>
-                    <select id="filterFirmaScadenzaStato" class="filter-select" onchange="renderScadenzeFirma()" title="Filtra per stato">
-                        <option value="future">Non scadute</option>
-                        <option value="scadute">Scadute</option>
-                        <option value="tutte">Tutte</option>
-                    </select>
+                <div class="header-actions">
+                    <button class="btn btn-outline" data-action="export-scadenze-firma-excel" title="Scarica in Excel l'elenco delle scadenze">
+                        <i class="fas fa-file-excel"></i> Esporta Excel
+                    </button>
                 </div>
             </div>
 
@@ -719,9 +688,10 @@
                 <table class="data-table">
                     <thead>
                         <tr>
-                            <th>Soggetto</th>
-                            <th>Tipo Scadenza</th>
+                            <th>Cognome</th>
+                            <th>Nome</th>
                             <th>Data Scadenza</th>
+                            <th>Data Restituzione</th>
                             <th>Azioni</th>
                         </tr>
                     </thead>
@@ -964,6 +934,6 @@
 
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
     <script src="db-client.js?v=1"></script>
-    <script src="app.js?v=126"></script>
+    <script src="app.js?v=132"></script>
 </body>
 </html>

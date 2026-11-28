@@ -1637,7 +1637,8 @@ function promemoriaCellaNote(note) {
 // --- Pagina Generale: tutte le scadenze ---
 // Raccoglie in un'unica lista le scadenze di pagamento ancora da saldare, la
 // scadenza dei contratti non chiusi e non ancora scaduti, le tre date delle
-// deleghe, la scadenza dei marchi e quelle delle verifiche antiriciclaggio
+// deleghe, le date della Firma Digitale, la scadenza dei marchi e quelle delle
+// verifiche antiriciclaggio
 // dell'elenco della pagina Scadenze antiriciclaggio (anche quelle con la data
 // già passata; le verifiche finite nell'archivio non entrano), più i
 // promemoria ancora da fare con una data non ancora scaduta. Le scadenze di
@@ -1744,6 +1745,35 @@ function renderGeneraleScadenze() {
                     { label: 'Tipo delega', value: t.label },
                     { label: 'Soggetto', value: getDelegaLabel(d) },
                     { label: 'Codice Fiscale', value: d.codice_fiscale || '-' }
+                ]
+            });
+        });
+    });
+
+    // Scadenze della Firma Digitale (Scadenza Firma e Restituzione): una voce
+    // per ogni data impostata e non ancora passata.
+    var TIPI_SCADENZA_FIRMA = [
+        { campo: 'firma_data_scadenza', label: 'Scadenza Firma' },
+        { campo: 'firma_data_restituzione', label: 'Restituzione' }
+    ];
+    (appData.servizi_firma || []).forEach(function(s) {
+        TIPI_SCADENZA_FIRMA.forEach(function(t) {
+            var data = s[t.campo];
+            if (!data) return;
+            data = String(data).slice(0, 10);
+            if (daysUntil(data) < 0) return;
+            items.push({
+                key: 'firma:' + s.id + ':' + t.campo,
+                data: data,
+                tipo: 'Firma Digitale',
+                icon: 'fa-signature',
+                nominativi: getServizioFirmaLabel(s) || '-',
+                dettaglioInfo: t.label,
+                dettaglio: t.label + ' · ' + getServizioFirmaLabel(s),
+                campi: [
+                    { label: 'Tipo scadenza', value: t.label },
+                    { label: 'Soggetto', value: getServizioFirmaLabel(s) },
+                    { label: 'Codice Fiscale', value: s.codice_fiscale || '-' }
                 ]
             });
         });
@@ -2928,102 +2958,85 @@ async function deleteServizioFirma(id) {
     showToast('Servizio eliminato', 'info');
 }
 
-// Scadenze dei servizi di firma digitale: una riga per ogni data impostata
-// (Scadenza Firma, Restituzione), con la stessa impostazione della pagina
-// Scadenze delle deleghe.
-var TIPI_SCADENZA_FIRMA = [
-    { chiave: 'firma', campo: 'firma_data_scadenza', label: 'Scadenza Firma' },
-    { chiave: 'restituzione', campo: 'firma_data_restituzione', label: 'Restituzione' }
-];
-
-// Tutte le scadenze, senza filtri: una voce per ogni servizio e tipo di data.
-function getScadenzeFirmaTutte() {
-    var items = [];
+// Scadenze della Firma Digitale: una riga per servizio con la data di scadenza
+// e quella di restituzione affiancate. Entrano solo i servizi con almeno una
+// delle due date ancora da scadere (oggi compreso), ordinati dalla data più
+// imminente alla più lontana e poi per cognome e nome.
+function getScadenzeFirmaServizi() {
+    var rows = [];
     (appData.servizi_firma || []).forEach(function(s) {
-        TIPI_SCADENZA_FIRMA.forEach(function(t) {
-            var data = s[t.campo];
-            if (!data) return;
-            items.push({
-                id: s.id,
-                soggetto: getServizioFirmaLabel(s),
-                tipo: t.chiave,
-                tipoLabel: t.label,
-                data: String(data).slice(0, 10),
-                giorni: daysUntil(data)
-            });
+        var dataScadenza = s.firma_data_scadenza ? String(s.firma_data_scadenza).slice(0, 10) : '';
+        var dataRestituzione = s.firma_data_restituzione ? String(s.firma_data_restituzione).slice(0, 10) : '';
+        var future = [];
+        if (dataScadenza && daysUntil(dataScadenza) >= 0) future.push(dataScadenza);
+        if (dataRestituzione && daysUntil(dataRestituzione) >= 0) future.push(dataRestituzione);
+        if (future.length === 0) return;
+        future.sort();
+        rows.push({
+            id: s.id,
+            cognome: s.cognome || '',
+            nome: s.nome || '',
+            dataScadenza: dataScadenza,
+            dataRestituzione: dataRestituzione,
+            prossima: future[0]
         });
     });
-    return items;
-}
 
-// Scadenze filtrate per tipo e per stato, ordinate come in tabella.
-function getScadenzeFirmaFiltrate() {
-    var items = getScadenzeFirmaTutte();
-
-    var tipoSel = document.getElementById('filterFirmaScadenzaTipo');
-    var statoSel = document.getElementById('filterFirmaScadenzaStato');
-    var tipoFiltro = tipoSel ? tipoSel.value : 'tutte';
-    var statoFiltro = statoSel ? statoSel.value : 'future';
-    if (tipoFiltro !== 'tutte') {
-        items = items.filter(function(it) { return it.tipo === tipoFiltro; });
-    }
-    if (statoFiltro === 'future') {
-        items = items.filter(function(it) { return it.giorni >= 0; });
-    } else if (statoFiltro === 'scadute') {
-        items = items.filter(function(it) { return it.giorni < 0; });
-    }
-
-    // Ordine: prima le scadenze non ancora passate dalla più vicina in avanti,
-    // poi quelle passate dalla più recente alla più vecchia.
-    items.sort(function(a, b) {
-        var aPassata = a.giorni < 0;
-        var bPassata = b.giorni < 0;
-        if (aPassata !== bPassata) return aPassata ? 1 : -1;
-        var cmp = aPassata
-            ? b.data.localeCompare(a.data)
-            : a.data.localeCompare(b.data);
+    rows.sort(function(a, b) {
+        var cmp = a.prossima.localeCompare(b.prossima);
         if (cmp !== 0) return cmp;
-        cmp = a.soggetto.localeCompare(b.soggetto, 'it');
-        if (cmp !== 0) return cmp;
-        return a.tipoLabel.localeCompare(b.tipoLabel, 'it');
+        return confrontaServiziFirma(a, b);
     });
-    return items;
+    return rows;
 }
 
 function renderScadenzeFirma() {
     var tbody = document.getElementById('scadenzeFirmaTableBody');
     if (!tbody) return;
 
-    var servizi = appData.servizi_firma || [];
-    var items = getScadenzeFirmaTutte();
-
-    // Statistiche: non scadute, scadute, quante entro i prossimi 20 giorni e
-    // totale servizi registrati
-    var entro20 = items.filter(function(it) { return it.giorni >= 0 && it.giorni <= 20; });
-    var scadute = items.filter(function(it) { return it.giorni < 0; });
-    var nonScadute = items.filter(function(it) { return it.giorni >= 0; });
-    var setTxt = function(id, v) { var el = document.getElementById(id); if (el) el.textContent = v; };
-    setTxt('statFirmaNonScadute', nonScadute.length);
-    setTxt('statFirmaScadute', scadute.length);
-    setTxt('statFirmaEntro20', entro20.length);
-    setTxt('statFirmaTotale', servizi.length);
-
-    items = getScadenzeFirmaFiltrate();
+    var items = getScadenzeFirmaServizi();
 
     if (items.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="4"><div class="empty-state"><i class="fas fa-calendar"></i><p>Nessuna scadenza trovata</p></div></td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5"><div class="empty-state"><i class="fas fa-calendar"></i><p>Nessuna scadenza futura trovata</p></div></td></tr>';
         return;
     }
 
     tbody.innerHTML = items.map(function(it) {
-        var rowCls = it.giorni < 0 ? ' class="alert-scaduta"' : (it.giorni <= 30 ? ' class="alert-in-scadenza"' : '');
-        return '<tr' + rowCls + '>' +
-            '<td><strong>' + it.soggetto + '</strong></td>' +
-            '<td>' + it.tipoLabel + '</td>' +
-            '<td>' + formatDate(it.data) + '</td>' +
+        return '<tr>' +
+            '<td><strong>' + it.cognome + '</strong></td>' +
+            '<td>' + it.nome + '</td>' +
+            '<td>' + (it.dataScadenza ? formatDate(it.dataScadenza) : '-') + '</td>' +
+            '<td>' + (it.dataRestituzione ? formatDate(it.dataRestituzione) : '-') + '</td>' +
             '<td><div class="td-actions"><button type="button" data-action="view-servizio-firma" data-id="' + it.id + '" title="Dettagli"><i class="fas fa-eye"></i></button></div></td>' +
             '</tr>';
     }).join('');
+}
+
+// Esporta in Excel l'elenco delle scadenze della Firma Digitale esattamente
+// come a video: solo non scadute, dalla più imminente alla più lontana.
+function exportScadenzeFirmaExcel() {
+    var list = getScadenzeFirmaServizi();
+    if (list.length === 0) {
+        showToast('Nessuna scadenza da esportare', 'error');
+        return;
+    }
+
+    var COLONNE = ['Cognome', 'Nome', 'Data Scadenza', 'Data Restituzione'];
+    var LARGHEZZE = [28, 28, 18, 18];
+
+    var righeDati = list.map(function(it) {
+        return [
+            { t: 's', s: S_TESTO, v: it.cognome },
+            { t: 's', s: S_TESTO, v: it.nome },
+            { t: 's', s: S_TESTO, v: it.dataScadenza ? formatDateExcel(it.dataScadenza) : '' },
+            { t: 's', s: S_TESTO, v: it.dataRestituzione ? formatDateExcel(it.dataRestituzione) : '' }
+        ];
+    });
+
+    var titolo = 'Scadenze firma digitale (non scadute) - esportate il ' + istanteExcel() +
+        ' (' + list.length + ' scadenze)';
+    var blob = creaXlsxListaBlob('Scadenze Firma', titolo, COLONNE, LARGHEZZE, righeDati, null);
+    scaricaXlsx(blob, 'Gestione_Contratti_Scadenze_Firma_Digitale', 'Scadenze firma digitale esportate');
 }
 
 // --- Verifiche antiriciclaggio ---
@@ -3778,6 +3791,7 @@ document.addEventListener('click', function(e) {
         case 'toggle-promemoria': togglePromemoria(id); break;
         case 'export-deleghe-excel': exportDelegheExcel(); break;
         case 'export-servizi-firma-excel': exportServiziFirmaExcel(); break;
+        case 'export-scadenze-firma-excel': exportScadenzeFirmaExcel(); break;
         case 'export-scadenze-excel': exportScadenzeExcel(); break;
         case 'export-generale-excel': exportGeneraleExcel(); break;
         case 'export-scadenze-deleghe-excel': exportScadenzeDelegheExcel(); break;
