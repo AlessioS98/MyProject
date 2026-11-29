@@ -1622,6 +1622,13 @@ function navigateTo(page) {
     aggiornaTitoloSezione(page);
     // La finestra di dettaglio si vede solo nella pagina Generale
     aggiornaVisibilitaDettaglio(page);
+    // Rientrando nella voce "Elenco" dei servizi di firma la tendina torna
+    // sempre su "Elenco completo": il filtro scelto prima non resta attivo
+    // quando si cambia sezione e poi si torna qui.
+    if (page === 'firma-digitale') {
+        var filtroFirma = document.getElementById('filterFirmaSezione');
+        if (filtroFirma) filtroFirma.value = '';
+    }
     refreshPage(page);
 }
 // Colonna "Note" dei promemoria: dice se l'utente ha scritto qualcosa nelle
@@ -2638,12 +2645,13 @@ function getServizioFirmaLabel(s) {
     return (nome || String(s.codice_fiscale || '')).trim();
 }
 
-// Sezioni della finestra Inserimento e campi che le compongono. Anche le
-// caselle di spunta (Remota, Dismesso) contano come campi compilati, perché
-// hanno sempre un valore (Sì/No): una sezione è completa quando tutti i suoi
-// campi sono compilati, parziale quando ne è compilato almeno uno.
+// Sezioni dei servizi e campi che le compongono. L'Inserimento (codice
+// fiscale, cognome, nome) non è qui: è obbligatorio per ogni record e non va
+// considerato nel calcolo delle parti compilate. Le caselle di spunta (Remota,
+// Dismesso) contano come compilate solo se spuntate: una sezione è completa
+// quando tutti i suoi campi sono compilati, parziale quando ne è compilato
+// almeno uno.
 var SEZIONI_SERVIZIO_FIRMA = [
-    { nome: 'Inserimento', campi: ['codice_fiscale', 'cognome', 'nome'] },
     { nome: 'Firma digitale', campi: ['firma_data_scadenza', 'firma_data_restituzione', 'firma_note', 'firma_remota'] },
     { nome: 'ADE', campi: ['ade_password_iniziale', 'ade_codice_fiscale', 'ade_password', 'ade_pin', 'ade_ragione_sociale', 'ade_pin_ragione_sociale', 'ade_note', 'ade_dismesso'] },
     { nome: 'SPID', campi: ['spid_gestore', 'spid_nome_utente', 'spid_password', 'spid_pin_applicazione'] },
@@ -2687,19 +2695,17 @@ var COLONNE_ELENCO_FIRMA = [
     ] }
 ];
 
-// Caselle di spunta: valgono sempre come campo compilato (Sì o No)
+// Caselle di spunta: contano come compilate solo se spuntate.
 var CASCELLE_SERVIZIO_FIRMA = ['firma_remota', 'ade_dismesso'];
 
 function campoCompilatoServizioFirma(s, campo) {
     if (!s) return false;
-    if (CASCELLE_SERVIZIO_FIRMA.indexOf(campo) >= 0) return true;
+    if (CASCELLE_SERVIZIO_FIRMA.indexOf(campo) >= 0) return !!s[campo];
     return s[campo] != null && String(s[campo]).trim() !== '';
 }
 
 // Stato di compilazione delle sezioni: solo quelle con almeno un campo
-// compilato, con il numero di campi pieni e il totale. Le caselle di spunta
-// valgono sempre come compilate, quindi Firma Digitale e ADE compaiono per ogni
-// servizio (almeno con la loro casella a No o Sì).
+// compilato, con il numero di campi pieni e il totale.
 function getStatoSezioniServizioFirma(s) {
     return SEZIONI_SERVIZIO_FIRMA.map(function(sez) {
         var compilati = sez.campi.filter(function(c) {
@@ -2709,19 +2715,12 @@ function getStatoSezioniServizioFirma(s) {
     }).filter(function(st) { return st.compilati > 0; });
 }
 
-// Cella "Compilati": solo il nome della sezione, verde se è compilata del
-// tutto e gialla se lo è solo in parte. Il dettaglio dei campi pieni/totali
-// resta nel suggerimento (titolo) che compare passando sopra l'etichetta.
+// Cella "Compilati": i nomi delle sezioni con almeno un campo compilato,
+// senza colori né distinzione tra completa e parziale.
 function servizioFirmaCellaCompilati(s) {
     var stati = getStatoSezioniServizioFirma(s);
     if (stati.length === 0) return '-';
-    return stati.map(function(st) {
-        var completa = st.compilati === st.totale;
-        var dettaglio = st.nome + ': ' + st.compilati + ' di ' + st.totale + ' campi compilati (' +
-            (completa ? 'completa' : 'parziale') + ')';
-        return '<span class="firma-stato ' + (completa ? 'completa' : 'parziale') + '" title="' + dettaglio + '">' +
-            st.nome + '</span>';
-    }).join(' ');
+    return stati.map(function(st) { return st.nome; }).join(', ');
 }
 
 // Cognome e Nome del soggetto (fallback sul codice fiscale per i dati vecchi).
@@ -2777,12 +2776,17 @@ function renderServiziFirma() {
     var sezione = sel ? sel.value : '';
     var sez = COLONNE_ELENCO_FIRMA.filter(function(x) { return x.nome === sezione; })[0] || null;
 
+    // Il pulsante Elimina compare solo nell'elenco completo: nelle singole
+    // parti (Firma digitale, ADE, SPID, CIE, Tessera sanitaria) restano solo
+    // Visualizza e Modifica.
     var azioni = function(s) {
-        return '<td><div class="td-actions">' +
+        var html = '<td><div class="td-actions">' +
             '<button type="button" data-action="view-servizio-firma" data-id="' + s.id + '" title="Visualizza"><i class="fas fa-eye"></i></button>' +
-            '<button type="button" data-action="edit-servizio-firma" data-id="' + s.id + '" title="Modifica"><i class="fas fa-pen"></i></button>' +
-            '<button type="button" class="danger" data-action="delete-servizio-firma" data-id="' + s.id + '" title="Elimina"><i class="fas fa-trash"></i></button>' +
-            '</div></td>';
+            '<button type="button" data-action="edit-servizio-firma" data-id="' + s.id + '" title="Modifica"><i class="fas fa-pen"></i></button>';
+        if (!sez) {
+            html += '<button type="button" class="danger" data-action="delete-servizio-firma" data-id="' + s.id + '" title="Elimina"><i class="fas fa-trash"></i></button>';
+        }
+        return html + '</div></td>';
     };
 
     var list = (appData.servizi_firma || []).slice().sort(confrontaServiziFirma);
