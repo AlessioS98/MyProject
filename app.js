@@ -58,6 +58,13 @@ function isScadenzaArchiviata(s) {
 function getScadenzaIcon(t) {
     return { canone: 'fa-euro-sign', imposta: 'fa-file-invoice', bolletta: 'fa-bolt', sicurezza: 'fa-shield-alt', rinnovo: 'fa-sync-alt', versamento: 'fa-landmark' }[t] || 'fa-calendar';
 }
+
+// Icona di pericolo per le scadenze ormai passate: al posto
+// dell'evidenziazione rossa della riga (promemoria scaduti e date
+// antiriciclaggio scadute) si mostra questo simboletto accanto al dato.
+function iconaScaduto(titolo) {
+    return '<span class="icona-scaduto" title="' + (titolo || 'Scaduto') + '"><i class="fas fa-triangle-exclamation"></i></span>';
+}
 function closeSidebar() { document.getElementById('sidebar').classList.remove('open'); }
 function showToast(msg, type, durataMs) {
     type = type || 'info';
@@ -1882,11 +1889,12 @@ function renderGeneraleScadenze() {
 
     var html = items.map(function(it) {
         // Evidenziazione gialla per le scadenze vicine (entro 15 giorni);
-        // le date già passate restano senza colore.
+        // le date già passate restano senza colore, con l'icona di pericolo
+        // accanto alla data (oggi succede alle scadenze antiriciclaggio).
         var rowCls = it.giorni >= 0 && it.giorni <= 15 ? ' class="alert-in-scadenza"' : '';
         return '<tr' + rowCls + '>' +
             '<td><strong>' + it.nominativi + '</strong></td>' +
-            '<td>' + formatDate(it.data) + '</td>' +
+            '<td>' + (it.giorni < 0 ? iconaScaduto('Data scaduta') + ' ' : '') + formatDate(it.data) + '</td>' +
             '<td><i class="fas ' + it.icon + '"></i> ' + it.tipo + '</td>' +
             '<td>' + it.dettaglioInfo + '</td>' +
             '<td>' + (it.tipo === 'Promemoria' ? promemoriaCellaNote(it.nota) : '-') + '</td>' +
@@ -1899,8 +1907,8 @@ function renderGeneraleScadenze() {
 // --- Pagina Generale: promemoria fatti, scaduti e senza scadenza ---
 // Elenco della finestra in basso della pagina Generale: raccoglie i promemoria
 // che non sono più scadenze da tenere d'occhio, cioè quelli con "Fatto"
-// attivo, quelli ancora da fare con la data ormai passata (scaduti,
-// evidenziati in rosso) e quelli senza data di scadenza. I fatti stanno sempre
+// attivo, quelli ancora da fare con la data ormai passata (scaduti, segnalati
+// dall'icona di pericolo) e quelli senza data di scadenza. I fatti stanno sempre
 // in cima, poi gli scaduti, poi quelli senza data; dentro ogni gruppo l'ordine
 // è alfabetico per descrizione (anche i fatti senza data stanno nel gruppo
 // dei fatti).
@@ -1956,15 +1964,17 @@ function renderGeneralePromemoria() {
 // Riga condivisa dalla tabella "Promemoria fatti, scaduti e senza scadenza" e
 // dalla finestra in basso del Generale: descrizione, data, stato e note.
 function rigaPromemoriaGeneraleHtml(r) {
-    var rowCls = r.stato === 'fatto' ? ' class="promemoria-fatto"'
-        : r.stato === 'scaduto' ? ' class="promemoria-scaduto"' : '';
+    // Solo i fatti hanno la riga colorata (verde): gli scaduti non sono più
+    // evidenziati in rosso, portano l'icona di pericolo accanto alla
+    // descrizione.
+    var rowCls = r.stato === 'fatto' ? ' class="promemoria-fatto"' : '';
     var statoCell = r.stato === 'fatto'
         ? '<span class="promemoria-ok"><i class="fas fa-check"></i> OK</span>'
         : r.stato === 'scaduto'
-            ? '<span class="status-badge scaduto">Scaduto</span>'
+            ? 'Scaduto'
             : 'Senza scadenza';
     return '<tr' + rowCls + '>' +
-        '<td>' + r.riga.dettaglio + '</td>' +
+        '<td>' + r.riga.dettaglio + (r.stato === 'scaduto' ? ' ' + iconaScaduto() : '') + '</td>' +
         '<td>' + (r.riga.data ? '<strong>' + formatDate(r.riga.data) + '</strong>' : '-') + '</td>' +
         '<td>' + statoCell + '</td>' +
         '<td>' + promemoriaCellaNote(r.riga.nota) + '</td>' +
@@ -2000,12 +2010,17 @@ function renderDettaglioPromemoria(titolo, colonne, righeHtml, vuoto) {
     if (!el.body) return;
     if (el.title) el.title.textContent = titolo;
     var righe = righeHtml || [];
+    // Il padding sta sul wrapper interno, non sul corpo che scorre: con il
+    // padding sul contenitore le righe scorrono nella sua fascia di padding e
+    // si vedono sopra l'intestazione sticky della tabella (riga delle colonne
+    // sovrapposta ai promemoria). Così l'intestazione resta incollata al bordo
+    // della finestra e le righe le passano pulite sotto.
     if (righe.length === 0) {
-        el.body.innerHTML = '<div class="empty-state"><i class="fas fa-bell"></i><p>' + vuoto + '</p></div>';
+        el.body.innerHTML = '<div class="dettaglio-panel-scroll"><div class="empty-state"><i class="fas fa-bell"></i><p>' + vuoto + '</p></div></div>';
     } else {
-        el.body.innerHTML = '<table class="data-table"><thead><tr>' +
+        el.body.innerHTML = '<div class="dettaglio-panel-scroll"><table class="data-table"><thead><tr>' +
             colonne.map(function(c) { return '<th>' + c + '</th>'; }).join('') +
-            '</tr></thead><tbody>' + righe.join('') + '</tbody></table>';
+            '</tr></thead><tbody>' + righe.join('') + '</tbody></table></div>';
     }
     el.body.scrollTop = 0;
 }
@@ -2232,7 +2247,7 @@ function renderDeleghe() {
     tbody.innerHTML = list.map(function(d) {
         // Colonna Scadenza: la più imminente tra le tre date della delega
         var scadenza = getDelegaScadenzaImminente(d);
-        // Colonna Delegato: ragione sociale per le aziende, nome e cognome
+        // Colonna Delegante: ragione sociale per le aziende, nome e cognome
         // per i privati (stessa etichetta usata nelle altre pagine)
         return '<tr><td><strong>' + getDelegaLabel(d) + '</strong></td>' +
             '<td>' + (scadenza ? formatDate(scadenza) : '-') + '</td>' +
@@ -3208,11 +3223,20 @@ function renderVerifiche() {
         tbody.innerHTML = '<tr><td colspan="6" class="table-empty-cell">Nessuna verifica presente</td></tr>';
         return;
     }
+    // Data già passata: stessa icona di pericolo delle scadenze antiriciclaggio.
+    // Vale per le due date di scadenza (prossima verifica e fine monitoraggio);
+    // cessazione e fine mandato sono date di storia della pratica, non scadenze,
+    // e restano senza icona.
+    var cellaDataScadenza = function(data, titolo) {
+        if (!data) return formatDate(data);
+        var giorno = String(data).slice(0, 10);
+        return (daysUntil(giorno) < 0 ? iconaScaduto(titolo) + ' ' : '') + formatDate(giorno);
+    };
     tbody.innerHTML = list.map(function(v) {
         return '<tr>' +
             '<td><strong>' + esc(getVerificaLabel(v)) + '</strong></td>' +
-            '<td>' + formatDate(v.data_prossima_verifica) + '</td>' +
-            '<td>' + formatDate(v.data_fine_monitoraggio) + '</td>' +
+            '<td>' + cellaDataScadenza(v.data_prossima_verifica, 'Prossima verifica scaduta') + '</td>' +
+            '<td>' + cellaDataScadenza(v.data_fine_monitoraggio, 'Fine monitoraggio scaduta') + '</td>' +
             '<td>' + formatDate(v.data_cessazione) + '</td>' +
             '<td>' + formatDate(v.data_fine_mandato) + '</td>' +
             '<td><div class="td-actions">' +
@@ -3251,8 +3275,8 @@ function getVerificaTipoScadenzaLabel(v) {
 
 // Scadenze delle verifiche antiriciclaggio: una riga per soggetto, con la Data
 // scadenza (prossima verifica o fine monitoraggio). Le verifiche con la data già passata restano nell'elenco
-// ma stanno in cima, dalla più recente alla più vecchia (e vengono evidenziate
-// in rosso). Le altre seguono in ordine crescente di data; le verifiche senza
+// ma stanno in cima, dalla più recente alla più vecchia (e la data porta
+// l'icona di pericolo). Le altre seguono in ordine crescente di data; le verifiche senza
 // data vanno in fondo (data "-"), così l'elenco resta lo stesso della pagina
 // Verifiche. A parità di data i soggetti sono in ordine alfabetico.
 function ordinaScadenzeVerifichePerLista(list) {
@@ -3308,10 +3332,17 @@ function scadenzaVerificaRowHtml(v, conTipo) {
     };
     var data = getVerificaDataScadenza(v);
     var tipoScadenza = getVerificaTipoScadenzaLabel(v);
+    // Data già passata: stessa icona di pericolo delle altre liste. Nell'Archivio
+    // le date sono passate per definizione, quindi l'icona si mostra solo
+    // nell'elenco (dove le scadute convivono con le altre).
+    var cellaData = data ? formatDate(data) : '-';
+    if (data && conTipo !== false && daysUntil(data) < 0) {
+        cellaData = iconaScaduto('Scadenza superata') + ' ' + cellaData;
+    }
     return '<tr>' +
         '<td><strong>' + esc(getVerificaLabel(v)) + '</strong></td>' +
         '<td>' + esc(v.codice_fascicolo || '-') + '</td>' +
-        '<td>' + (data ? formatDate(data) : '-') + '</td>' +
+        '<td>' + cellaData + '</td>' +
         (conTipo === false ? '' : '<td>' + (tipoScadenza || '-') + '</td>') +
         '<td><div class="td-actions">' +
         '<button type="button" data-action="view-verifica" data-id="' + v.id + '" title="Visualizza verifica"><i class="fas fa-eye"></i></button>' +
@@ -3465,11 +3496,13 @@ function rigaPromemoria(p) {
         return x ? String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') : '';
     };
     var fatto = !!p.fatto;
-    // Scaduto: ancora da fare ma con la data ormai passata: riga rossa.
+    // Scaduto: ancora da fare ma con la data ormai passata. La riga non è più
+    // rossa: lo segnala l'icona di pericolo accanto alla descrizione.
     var scaduto = !fatto && !!p.data_scadenza && daysUntil(String(p.data_scadenza).slice(0, 10)) < 0;
-    var rowCls = fatto ? ' class="promemoria-fatto"' : (scaduto ? ' class="promemoria-scaduto"' : '');
+    var rowCls = fatto ? ' class="promemoria-fatto"' : '';
     return '<tr' + rowCls + '>' +
         '<td><strong>' + esc(p.descrizione || '-') + '</strong>' +
+        (scaduto ? ' ' + iconaScaduto() : '') +
         (fatto ? ' <span class="promemoria-ok"><i class="fas fa-check"></i> OK</span>' : '') +
         '</td>' +
         '<td>' + formatDate(p.data_scadenza) + '</td>' +
@@ -6403,7 +6436,7 @@ function exportDelegheExcel() {
         return;
     }
 
-    var COLONNE = ['Delegato', 'Scadenza'];
+    var COLONNE = ['Delegante', 'Scadenza'];
     var LARGHEZZE = [60, 20];
 
     var righeDati = list.map(function(d) {

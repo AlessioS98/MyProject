@@ -866,14 +866,16 @@ input[type="week"]::-webkit-calendar-picker-indicator {
     color: var(--success);
 }
 
-/* Promemoria scaduti (ancora da fare con la data ormai passata): riga rossa */
-.data-table tr.promemoria-scaduto td {
-    background: var(--row-danger-bg);
+/* Scaduto (promemoria con la data ormai passata, date antiriciclaggio
+   scadute): niente riga rossa, solo un simboletto di pericolo accanto al dato. */
+.icona-scaduto {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     color: var(--danger);
-}
-
-.data-table tr.promemoria-scaduto td strong {
-    color: var(--danger);
+    font-size: 0.78rem;
+    line-height: 1;
+    vertical-align: middle;
 }
 
 .promemoria-ok {
@@ -2044,9 +2046,31 @@ body.tabella-resize * {
 .dettaglio-panel-header h2 { font-size: 1.05rem; font-weight: 700; }
 
 .dettaglio-panel-body {
-    padding: 16px 20px 24px;
+    /* Nessun padding qui: il contenuto scorre dentro .dettaglio-panel-scroll.
+       Se il padding stesse sul contenitore che scorre, le righe passerebbero
+       nella sua fascia di padding (sopra l'intestazione sticky) e la riga
+       delle colonne sembrerebbe sovrapporsi ai promemoria. */
+    padding: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+}
+
+/* Wrapper del contenuto della finestra: il padding scorre insieme alle righe.
+   Sopra la tabella non c'è padding: se ci fosse, la tabella partirebbe più in
+   basso e l'intestazione sticky scorrerebbe di quei pixel prima di fermarsi.
+   Lo spazio in alto lo dà la riga delle colonne stessa, che così non si muove
+   di un pixel. */
+.dettaglio-panel-scroll {
+    padding: 0 20px 24px;
+}
+
+/* Riga delle colonne della finestra: ferma in cima dal primo pixel, con lo
+   stesso respiro che aveva il padding della finestra. z-index più alto delle
+   righe, che comunque passano sotto l'intestazione. */
+.dettaglio-panel-body .data-table th {
+    padding-top: 14px;
+    padding-bottom: 10px;
+    z-index: 2;
 }
 
 .dettaglio-panel-body .contract-details { margin-bottom: 0; }
@@ -2071,7 +2095,16 @@ body.tabella-resize * {
 }
 
 /* La tabella dei promemoria dentro la finestra in basso usa tutta la larghezza */
-.dettaglio-panel-body .data-table { min-width: 0; }
+/* border-collapse: separate (con border-spacing 0, stessi bordi di prima): la
+   tabella della finestra scorre in verticale e con i bordi collassati
+   (border-collapse: collapse) Chrome disegna le righe del corpo SOPRA
+   l'intestazione sticky, così la riga delle colonne sembra sovrapporsi ai
+   promemoria. Con i bordi separati l'intestazione resta sopra le righe. */
+.dettaglio-panel-body .data-table {
+    min-width: 0;
+    border-collapse: separate;
+    border-spacing: 0;
+}
 
 /* ---------- Modal ---------- */
 .modal-overlay {
