@@ -2433,6 +2433,50 @@ body.tabella-resize * {
     min-height: 80px;
 }
 
+/* ADE (Firma digitale): elenco delle ragioni sociali, una riga per ragione
+   sociale con il suo PIN */
+.ade-rs-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.ade-rs-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr 32px;
+    gap: 8px;
+    align-items: center;
+}
+
+.ade-rs-row input {
+    min-width: 0;
+}
+
+.ade-rs-actions {
+    margin-top: 8px;
+}
+
+.ade-rs-row .btn-rimuovi-rs {
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text-secondary);
+    font-size: 0.78rem;
+    cursor: pointer;
+    transition: all var(--transition);
+}
+
+.ade-rs-row .btn-rimuovi-rs:hover {
+    background: var(--danger-bg);
+    color: var(--danger);
+    border-color: var(--danger);
+}
+
 /* Pulsante maiuscolo/minuscolo accanto al titolo del modale contratto */
 .case-toggle-btn {
     width: 34px;

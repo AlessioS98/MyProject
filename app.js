@@ -2691,8 +2691,8 @@ var COLONNE_ELENCO_FIRMA = [
         { label: 'Password', campo: 'ade_password' },
         { label: 'PIN', campo: 'ade_pin' },
         { label: 'Dismesso', campo: 'ade_dismesso', tipo: 'bool' },
-        { label: 'Ragione Sociale', campo: 'ade_ragione_sociale' },
-        { label: 'PIN', campo: 'ade_pin_ragione_sociale' },
+        { label: 'Ragione Sociale', campo: 'ade_ragione_sociale', tipo: 'righe' },
+        { label: 'PIN', campo: 'ade_pin_ragione_sociale', tipo: 'righe' },
         { label: 'Note', campo: 'ade_note', tipo: 'compilato' }
     ] },
     { nome: 'SPID', titolo: 'SPID', colonne: [
@@ -2717,6 +2717,61 @@ function campoCompilatoServizioFirma(s, campo) {
     if (!s) return false;
     if (CASCELLE_SERVIZIO_FIRMA.indexOf(campo) >= 0) return !!s[campo];
     return s[campo] != null && String(s[campo]).trim() !== '';
+}
+
+// Ragioni sociali dell'ADE: possono essere più d'una. Nella colonna sono
+// salvate una per riga, con i PIN nello stesso ordine (riga vuota se il PIN
+// di una ragione sociale non c'è).
+function adeRigheRagioneSociale(s) {
+    var rs = String((s && s.ade_ragione_sociale) || '');
+    var pin = String((s && s.ade_pin_ragione_sociale) || '');
+    var righePin = pin.split('\n');
+    return rs.split('\n').map(function(riga, i) {
+        return { rs: riga.trim(), pin: String(righePin[i] || '').trim() };
+    }).filter(function(riga) {
+        return riga.rs !== '' || riga.pin !== '';
+    });
+}
+
+// Valore su più righe (ragioni sociali e PIN): una sola riga con il separatore
+// scelto, '-' quando non c'è nulla.
+function adeTestoRighe(valore, separatore) {
+    var righe = String(valore == null ? '' : valore).split('\n').map(function(riga) {
+        return riga.trim();
+    }).filter(Boolean);
+    return righe.length ? righe.join(separatore) : '-';
+}
+
+// Una riga della finestra Inserimento: Ragione Sociale e PIN affiancati.
+function adeRigaRagioneSocialeHtml(rs, pin) {
+    var esc = function(x) {
+        return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    };
+    return '<div class="ade-rs-row">' +
+        '<input type="text" class="sf-ade-rs" autocomplete="off" placeholder="Ragione Sociale" value="' + esc(rs) + '">' +
+        '<input type="text" class="sf-ade-pin-rs" autocomplete="off" placeholder="PIN" value="' + esc(pin) + '">' +
+        '<button type="button" class="btn-rimuovi-rs" data-action="remove-ade-rs" title="Rimuovi ragione sociale"><i class="fas fa-trash"></i></button>' +
+        '</div>';
+}
+
+function aggiungiRigaRagioneSociale() {
+    var list = document.getElementById('sf_ade_rs_list');
+    if (!list) return;
+    list.insertAdjacentHTML('beforeend', adeRigaRagioneSocialeHtml('', ''));
+    var input = list.lastElementChild ? list.lastElementChild.querySelector('.sf-ade-rs') : null;
+    if (input) input.focus();
+}
+
+function rimuoviRigaRagioneSociale(btn) {
+    var list = document.getElementById('sf_ade_rs_list');
+    var riga = btn ? btn.closest('.ade-rs-row') : null;
+    if (!list || !riga) return;
+    riga.remove();
+    // Resta sempre una riga vuota, così si può scrivere subito.
+    if (!list.querySelector('.ade-rs-row')) {
+        list.insertAdjacentHTML('beforeend', adeRigaRagioneSocialeHtml('', ''));
+    }
 }
 
 // Stato di compilazione delle sezioni: solo quelle con almeno un campo
@@ -2776,6 +2831,8 @@ function servizioFirmaValoreCella(col, s) {
     var val = s ? s[col.campo] : null;
     var compilato = val != null && String(val).trim() !== '';
     if (col.tipo === 'bool') return val ? 'Sì' : 'No';
+    // 'righe' (più ragioni sociali): una riga sola, separate dalla virgola
+    if (col.tipo === 'righe') return adeTestoRighe(val, ', ');
     // 'compilato' (es. le Note): non mostra il testo, dice solo se c'è o no
     if (col.tipo === 'compilato') return compilato ? 'Sì' : 'No';
     if (col.tipo === 'data') return val ? formatDate(val) : '-';
@@ -2871,23 +2928,32 @@ function servizioFirmaFormHtml(s) {
     html += '<div class="form-group full"><label>Note</label><textarea id="sf_firma_note">' + v('firma_note') + '</textarea></div>';
 
     html += '<div class="form-section-title full"><i class="fas fa-landmark"></i> ADE</div>';
-    html += '<div class="form-group"><label>Password Iniziale</label><input type="text" id="sf_ade_password_iniziale" autocomplete="off" value="' + v('ade_password_iniziale') + '"></div>';
+    html += '<div class="form-group"><label>Password Iniziale</label><input type="text" id="sf_ade_password_iniziale" autocomplete="off" data-case-skip="1" value="' + v('ade_password_iniziale') + '"></div>';
     html += '<div class="form-group"><label>Codice Fiscale</label><input type="text" id="sf_ade_cf" autocomplete="off" value="' + v('ade_codice_fiscale') + '"></div>';
-    html += '<div class="form-group"><label>Password</label><input type="text" id="sf_ade_password" autocomplete="off" value="' + v('ade_password') + '"></div>';
+    html += '<div class="form-group"><label>Password</label><input type="text" id="sf_ade_password" autocomplete="off" data-case-skip="1" value="' + v('ade_password') + '"></div>';
     html += '<div class="form-group"><label>PIN</label><input type="text" id="sf_ade_pin" autocomplete="off" value="' + v('ade_pin') + '"></div>';
     html += '<div class="form-group full"><label class="form-check"><input type="checkbox" id="sf_ade_dismesso"' + chk('ade_dismesso') + '> Dismesso</label></div>';
-    html += '<div class="form-group"><label>Ragione Sociale</label><input type="text" id="sf_ade_rs" autocomplete="off" value="' + v('ade_ragione_sociale') + '"></div>';
-    html += '<div class="form-group"><label>PIN</label><input type="text" id="sf_ade_pin_rs" autocomplete="off" value="' + v('ade_pin_ragione_sociale') + '"></div>';
+    // Le ragioni sociali possono essere più d'una: una riga (con il suo PIN)
+    // per ciascuna, e il pulsante per aggiungerne altre.
+    html += '<div class="form-group full"><label>Ragioni Sociali</label><div class="ade-rs-list" id="sf_ade_rs_list">';
+    var righeRs = adeRigheRagioneSociale(s);
+    if (righeRs.length === 0) righeRs = [{ rs: '', pin: '' }];
+    righeRs.forEach(function(riga) {
+        html += adeRigaRagioneSocialeHtml(riga.rs, riga.pin);
+    });
+    html += '</div>';
+    html += '<div class="ade-rs-actions"><button type="button" class="btn btn-outline btn-sm" data-action="add-ade-rs"><i class="fas fa-plus"></i> Aggiungi ragione sociale</button></div>';
+    html += '</div>';
     html += '<div class="form-group full"><label>Note</label><textarea id="sf_ade_note">' + v('ade_note') + '</textarea></div>';
 
     html += '<div class="form-section-title full"><i class="fas fa-id-badge"></i> SPID</div>';
     html += '<div class="form-group"><label>Gestore</label><input type="text" id="sf_spid_gestore" autocomplete="off" value="' + v('spid_gestore') + '"></div>';
     html += '<div class="form-group"><label>Nome Utente</label><input type="text" id="sf_spid_nome_utente" autocomplete="off" value="' + v('spid_nome_utente') + '"></div>';
-    html += '<div class="form-group"><label>Password</label><input type="text" id="sf_spid_password" autocomplete="off" value="' + v('spid_password') + '"></div>';
+    html += '<div class="form-group"><label>Password</label><input type="text" id="sf_spid_password" autocomplete="off" data-case-skip="1" value="' + v('spid_password') + '"></div>';
     html += '<div class="form-group"><label>PIN Applicazione</label><input type="text" id="sf_spid_pin" autocomplete="off" value="' + v('spid_pin_applicazione') + '"></div>';
 
     html += '<div class="form-section-title full"><i class="fas fa-id-card"></i> CIE</div>';
-    html += '<div class="form-group"><label>Password</label><input type="text" id="sf_cie_password" autocomplete="off" value="' + v('cie_password') + '"></div>';
+    html += '<div class="form-group"><label>Password</label><input type="text" id="sf_cie_password" autocomplete="off" data-case-skip="1" value="' + v('cie_password') + '"></div>';
     html += '<div class="form-group"><label>PIN</label><input type="text" id="sf_cie_pin" autocomplete="off" value="' + v('cie_pin') + '"></div>';
 
     html += '<div class="form-section-title full"><i class="fas fa-notes-medical"></i> Tessera Sanitaria</div>';
@@ -2916,6 +2982,22 @@ async function saveServizioFirma() {
         showToast('Compila codice fiscale, cognome e nome.', 'error');
         return;
     }
+    // Ragioni sociali dell'ADE: una riga per ciascuna, con il PIN nello stesso
+    // ordine (riga vuota se il PIN manca).
+    var righeRs = Array.prototype.slice.call(document.querySelectorAll('#sf_ade_rs_list .ade-rs-row')).map(function(riga) {
+        var rsEl = riga.querySelector('.sf-ade-rs');
+        var pinEl = riga.querySelector('.sf-ade-pin-rs');
+        return {
+            rs: rsEl ? String(rsEl.value).trim() : '',
+            pin: pinEl ? String(pinEl.value).trim() : ''
+        };
+    }).filter(function(riga) {
+        return riga.rs !== '' || riga.pin !== '';
+    });
+    var righeRsTesto = righeRs.map(function(riga) { return riga.rs; }).join('\n');
+    var righePinRsTesto = righeRs.some(function(riga) { return riga.pin !== ''; })
+        ? righeRs.map(function(riga) { return riga.pin; }).join('\n')
+        : '';
     var dati = {
         cognome: cognome,
         nome: nome,
@@ -2929,8 +3011,8 @@ async function saveServizioFirma() {
         ade_password: val('sf_ade_password') || null,
         ade_pin: val('sf_ade_pin') || null,
         ade_dismesso: chk('sf_ade_dismesso'),
-        ade_ragione_sociale: val('sf_ade_rs') || null,
-        ade_pin_ragione_sociale: val('sf_ade_pin_rs') || null,
+        ade_ragione_sociale: righeRsTesto || null,
+        ade_pin_ragione_sociale: righePinRsTesto || null,
         ade_note: val('sf_ade_note') || null,
         spid_gestore: val('sf_spid_gestore') || null,
         spid_nome_utente: val('sf_spid_nome_utente') || null,
@@ -3815,6 +3897,8 @@ document.addEventListener('click', function(e) {
         case 'edit-servizio-firma': openModal('editServizioFirma', id); break;
         case 'delete-servizio-firma': openModal('deleteServizioFirmaConfirm', id); break;
         case 'confirm-delete-servizio-firma': deleteServizioFirma(id); break;
+        case 'add-ade-rs': aggiungiRigaRagioneSociale(); break;
+        case 'remove-ade-rs': rimuoviRigaRagioneSociale(btn); break;
         case 'export-verifiche-excel': exportVerificheExcel(); break;
         case 'export-scadenze-antiriciclaggio-excel': exportScadenzeAntiriciclaggioExcel(); break;
         case 'export-marchi-excel': exportMarchiExcel(); break;
@@ -4818,8 +4902,8 @@ function openModal(type, id) {
             riga('Password', sfv.ade_password || '-'),
             riga('PIN', sfv.ade_pin || '-'),
             riga('Dismesso', siNo(sfv.ade_dismesso)),
-            riga('Ragione Sociale', sfv.ade_ragione_sociale || '-'),
-            riga('PIN Ragione Sociale', sfv.ade_pin_ragione_sociale || '-'),
+            riga('Ragione Sociale', adeTestoRighe(sfv.ade_ragione_sociale, '<br>')),
+            riga('PIN Ragione Sociale', adeTestoRighe(sfv.ade_pin_ragione_sociale, '<br>')),
             riga('Note', sfv.ade_note || '-')
         ]);
         html += sezione('fa-id-badge', 'SPID', [
@@ -6483,6 +6567,10 @@ function exportServiziFirmaExcel() {
         var valoreExcel = function(col, s) {
             var val = s ? s[col.campo] : null;
             if (col.tipo === 'bool') return val ? 'Sì' : 'No';
+            if (col.tipo === 'righe') {
+                var testoRighe = adeTestoRighe(val, ', ');
+                return testoRighe === '-' ? '' : testoRighe;
+            }
             if (col.tipo === 'compilato') return val != null && String(val).trim() !== '' ? 'Sì' : 'No';
             if (col.tipo === 'data') return val ? formatDateExcel(val) : '';
             return val == null ? '' : String(val);

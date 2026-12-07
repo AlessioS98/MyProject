@@ -169,6 +169,13 @@ const COLONNE_MODIFICATE = [
   ['marchi', 'denominazione', 'VARCHAR(255) NULL']
 ];
 
+// Colonne che devono essere TEXT: contengono piu' valori, uno per riga (es. le
+// ragioni sociali dell'ADE, che possono essere piu' d'una).
+const COLONNE_TESTO = [
+  ['servizi_firma', 'ade_ragione_sociale'],
+  ['servizi_firma', 'ade_pin_ragione_sociale']
+];
+
 // Tabelle introdotte dopo la prima versione dello schema: vengono create
 // automaticamente all'avvio, cosi' un database gia' in uso non deve essere
 // reinizializzato con schema.sql (che fa DROP di tutto).
@@ -246,8 +253,8 @@ const TABELLE_AGGIUNTE = [
       '  `ade_password` VARCHAR(255) NULL,' +
       '  `ade_pin` VARCHAR(255) NULL,' +
       '  `ade_dismesso` TINYINT(1) NOT NULL DEFAULT 0,' +
-      '  `ade_ragione_sociale` VARCHAR(255) NULL,' +
-      '  `ade_pin_ragione_sociale` VARCHAR(255) NULL,' +
+      '  `ade_ragione_sociale` TEXT NULL,' +
+      '  `ade_pin_ragione_sociale` TEXT NULL,' +
       '  `ade_note` TEXT NULL,' +
       '  `spid_gestore` VARCHAR(255) NULL,' +
       '  `spid_nome_utente` VARCHAR(255) NULL,' +
@@ -316,6 +323,19 @@ async function ensureColonnaModificata(tabella, colonna, definizione) {
   if (!rows[0]) return false;
   if (rows[0].IS_NULLABLE === 'YES') return false;
   await pool.query('ALTER TABLE `' + tabella + '` MODIFY COLUMN `' + colonna + '` ' + definizione);
+  meta = null;
+  metaPromise = null;
+  return true;
+}
+
+async function ensureColonnaTesto(tabella, colonna) {
+  const [rows] = await pool.query(
+    'SELECT DATA_TYPE FROM information_schema.columns ' +
+    'WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+    [DB_NAME, tabella, colonna]
+  );
+  if (!rows[0] || rows[0].DATA_TYPE === 'text') return false;
+  await pool.query('ALTER TABLE `' + tabella + '` MODIFY COLUMN `' + colonna + '` TEXT NULL');
   meta = null;
   metaPromise = null;
   return true;
@@ -800,6 +820,17 @@ process.on('exit', rimuoviPidFile);
       } catch (e) {
         console.warn('ATTENZIONE: impossibile aggiornare ' + tabella + '.' + colonna +
           '. Importa lo schema aggiornato (' + (e.message || e) + ')');
+      }
+    }
+    // Converte in TEXT le colonne che ora contengono piu' valori per riga
+    for (const [tabella, colonna] of COLONNE_TESTO) {
+      try {
+        if (await ensureColonnaTesto(tabella, colonna)) {
+          console.log('Convertita in TEXT la colonna ' + tabella + '.' + colonna + '.');
+        }
+      } catch (e) {
+        console.warn('ATTENZIONE: impossibile convertire ' + tabella + '.' + colonna +
+          ' in TEXT. Importa lo schema aggiornato (' + (e.message || e) + ')');
       }
     }
     try {
