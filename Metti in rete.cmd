@@ -3,13 +3,19 @@ rem ============================================================
 rem  Gestione Contratti di Affitto - Uso dagli altri PC (ufficio)
 rem
 rem  Da eseguire UNA VOLTA sul PC che ospita il programma (il
-rem  "PC principale"). Crea nella cartella condivisa due file:
+rem  "PC principale"). Crea nella cartella condivisa questi file:
 rem
 rem    "Gestione Contratti.url"       scorciatoia: apre la pagina
 rem    "Apri Gestione Contratti.cmd"  apre la pagina; se il PC
 rem                                   principale non risponde prova
 rem                                   a svegliarlo (Wake-on-LAN) e
 rem                                   aspetta che sia pronto
+rem    "Avvio automatico altri PC.cmd"        da eseguire una volta su
+rem                                   ogni altro PC: apre il programma
+rem                                   da solo a ogni accesso a Windows
+rem    "Rimuovi avvio automatico altri PC.cmd"  lo disattiva
+rem    "avvio-client.ps1", "rete-config.cmd"   script e indirizzi
+rem                                   usati dai due file qui sopra
 rem
 rem  e apre la porta 3000 nel firewall di Windows (serve una
 rem  conferma di amministratore, solo la prima volta).
@@ -157,6 +163,34 @@ set "CLIENT_FILE=%SHARE%\Apri Gestione Contratti.cmd"
 >> "%CLIENT_FILE%" echo pause
 >> "%CLIENT_FILE%" echo exit /b 1
 
+rem ---- 5b. Avvio automatico sui PC esterni ----
+rem  Nella cartella condivisa vanno anche i file che ogni altro PC usa
+rem  UNA VOLTA per attivare l'avvio automatico (a ogni accesso a Windows
+rem  apre la pagina; se il programma non risponde riprova ogni 10 secondi,
+rem  vedi avvio-client.ps1). rete-config.cmd contiene nome, indirizzi e
+rem  scheda di rete di questo PC: viene rigenerato a ogni esecuzione.
+set "PS_URLS=%URL_PC%"
+if not "%MIO_IP%"=="%NOME_PC%" set "PS_URLS=%PS_URLS%,%URL_IP%"
+> "%SHARE%\rete-config.cmd" echo @echo off
+>> "%SHARE%\rete-config.cmd" echo rem Generato da "Metti in rete.cmd" - Gestione Contratti di Affitto.
+>> "%SHARE%\rete-config.cmd" echo rem Nome, indirizzi e scheda di rete del PC principale.
+>> "%SHARE%\rete-config.cmd" echo rem Non serve modificarlo a mano: si rigenera con "Metti in rete.cmd".
+>> "%SHARE%\rete-config.cmd" echo set "NOME_PC=%NOME_PC%"
+>> "%SHARE%\rete-config.cmd" echo set "URL_LIST=%PS_URLS%"
+>> "%SHARE%\rete-config.cmd" echo set "MAC_PC=%MAC_PC%"
+copy /y "%~dp0avvio-client.ps1" "%SHARE%" >nul 2>nul
+copy /y "%~dp0Avvio automatico altri PC.cmd" "%SHARE%" >nul 2>nul
+copy /y "%~dp0Rimuovi avvio automatico altri PC.cmd" "%SHARE%" >nul 2>nul
+if exist "%SHARE%\Avvio automatico altri PC.cmd" if exist "%SHARE%\avvio-client.ps1" goto client_copiato
+echo  [Avvio PC esterni] ATTENZIONE: non riesco a copiare nella cartella condivisa
+echo  [Avvio PC esterni] i file per l'avvio automatico degli altri PC: copia a mano
+echo  [Avvio PC esterni] dalla cartella del programma i file "avvio-client.ps1" e
+echo  [Avvio PC esterni] "Avvio automatico altri PC.cmd" (con "Rimuovi ...").
+goto client_finito
+:client_copiato
+echo  [Avvio PC esterni] Pronti i file per l'avvio automatico degli altri PC.
+:client_finito
+
 rem ---- 6. Controllo finale ----
 if not exist "%CLIENT_FILE%" (
     echo.
@@ -178,13 +212,19 @@ echo     "Gestione Contratti.url"        doppio clic: apre la pagina
 echo     "Apri Gestione Contratti.cmd"   apre la pagina; se il PC
 echo                                     principale e' spento prova a
 echo                                     svegliarlo e ad aspettarlo
+echo     "Avvio automatico altri PC.cmd"  da eseguire una volta su
+echo                                     OGNI ALTRO PC: apre il
+echo                                     programma da solo a ogni
+echo                                     accesso a Windows
+echo     "Rimuovi avvio automatico altri PC.cmd"  lo disattiva
 echo.
 echo   Indirizzo dagli altri PC: %URL_PC%
 echo   Se il nome del PC non viene risolto: %URL_IP%
 echo  ============================================
 echo.
 echo  Per avere il programma sempre pronto consigliato anche:
-echo     "Installa avvio automatico.cmd"  (sul PC %NOME_PC%)
+echo     "Installa avvio automatico.cmd"  (sul PC %NOME_PC%),
+echo     "Avvio automatico altri PC.cmd"  (una volta su ogni altro PC).
 echo.
 pause
 exit /b 0

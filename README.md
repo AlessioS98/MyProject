@@ -16,6 +16,7 @@ che serve l'app e parla con il database.
 | `Avvia Gestione Contratti.cmd`, `Ferma Gestione Contratti.cmd` | Avvio/arresto con doppio clic (Windows) |
 | `ferma-server.ps1` | Usato da `Ferma Gestione Contratti.cmd`: chiude il processo del server |
 | `Metti in rete.cmd` | Prepara l'uso dagli altri PC (vedi "Uso da più PC") |
+| `Avvio automatico altri PC.cmd`, `Rimuovi avvio automatico altri PC.cmd`, `avvio-client.ps1` | Avvio automatico sui PC esterni: `Metti in rete.cmd` li copia nella cartella condivisa, dove si eseguono una volta sola (vedi "Uso da più PC") |
 | `Svuota database.cmd`, `svuota-db.js` | Svuota i dati di tutte le tabelle mantenendo struttura, vincoli e trigger (vedi "Svuotare i dati") |
 | `Installa avvio automatico.cmd`, `Rimuovi avvio automatico.cmd`, `avvio-automatico.ps1` | Attiva/disattiva l'avvio del programma a ogni accesso a Windows |
 
@@ -169,6 +170,28 @@ Sul **PC principale** (quello che ospita il programma), una volta sola:
    Per toglierla fai **doppio clic su `Rimuovi avvio automatico.cmd`** (oppure,
    da un prompt dei comandi: `"Installa avvio automatico.cmd" rimuovi`).
 
+3. su **ogni altro PC**, una volta sola: fai doppio clic su
+   **`Avvio automatico altri PC.cmd`** dalla cartella condivisa (non serve
+   essere amministratore). Il file copia sul PC lo script `avvio-client.ps1`,
+   crea un'attività di Windows che parte a ogni accesso e poi lo avvia subito
+   per fargli fare una prova. Da quel momento, a ogni accesso a Windows:
+   - se il programma sul PC principale risponde, apre la pagina in pochi
+     secondi;
+   - se non risponde (server spento, oppure PC addormentato) manda la sveglia
+     Wake-on-LAN e **riprova ogni 10 secondi** per un massimo di 10 minuti,
+     poi apre la pagina appena è pronta;
+   - se il PC principale resta irraggiungibile non apre niente e scrive il
+     motivo, tentativo per tentativo, in
+     `%LOCALAPPDATA%\Gestione Contratti Affitto\avvio-client.log`.
+
+   Lo script viene copiato **in locale** sul PC, quindi funziona anche quando la
+   cartella condivisa (cioè il PC principale) è spenta.
+   Per toglierlo: doppio clic su **`Rimuovi avvio automatico altri PC.cmd`**
+   nella cartella condivisa. Se hai eseguito di nuovo `Metti in rete.cmd` (ad
+   esempio perché è cambiato il nome o l'indirizzo del PC principale), rilancia
+   `Avvio automatico altri PC.cmd` su ogni PC: l'attività viene aggiornata con i
+   nuovi indirizzi.
+
 Dagli altri PC l'indirizzo è:
 
 ```
@@ -184,6 +207,10 @@ Cose da tenere presenti:
   principale (Windows: scheda di rete → "Risveglio su LAN"; nel BIOS/UEFI:
   "Wake on LAN"), e in genere richiede la **rete via cavo** (spesso non funziona
   in Wi-Fi). Se non è abilitato, il file aspetta fino a due minuti e poi lo dice;
+- l'attesa dei PC esterni (un tentativo ogni 10 secondi, per 10 minuti) si
+  cambia nella riga `set "ATTESA_MINUTI=10"` di `Avvio automatico altri PC.cmd`,
+  da modificare **prima** di eseguirlo sul PC, e poi va rilanciato per aggiornare
+  l'attività già creata;
 - se il PC è **proprio spento** nessuno può avviarlo da fuori: va acceso a mano
   (dopo pochi secondi la pagina si apre). L'alternativa è lasciarlo acceso negli
   orari di ufficio, con la sospensione disattivata almeno "solo a batteria";
