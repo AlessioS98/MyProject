@@ -2259,6 +2259,96 @@ function renderDeleghe() {
     }).join('');
 }
 
+// ============================================
+// SCHEDA GIÀ ESISTENTE (Deleghe, Antiriciclaggio, Firma)
+// ============================================
+// Prima di inserire una scheda nuova si controlla se ne esiste già una con lo
+// stesso codice fiscale: in quel caso l'app lo segnala e propone la scheda
+// esistente invece di crearne una seconda.
+
+// Codice fiscale usato per il confronto: maiuscolo, senza spazi e simboli.
+function chiaveCodiceFiscale(cf) {
+    return String(cf == null ? '' : cf).toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+// Cerca la scheda con lo stesso codice fiscale nella sezione indicata
+// ('deleghe', 'verifiche' oppure 'servizi_firma').
+function trovaSchedaEsistente(sezione, cf, idEscluso) {
+    var chiave = chiaveCodiceFiscale(cf);
+    if (!chiave) return null;
+    var lista = sezione === 'deleghe' ? appData.deleghe
+        : sezione === 'verifiche' ? appData.verifiche
+        : appData.servizi_firma;
+    var trovata = (lista || []).find(function(r) {
+        return r.id !== idEscluso && chiaveCodiceFiscale(r.codice_fiscale) === chiave;
+    });
+    return trovata || null;
+}
+
+// Testo semplice da mettere nell'HTML della finestra.
+function escapeTestoScheda(x) {
+    return String(x == null ? '' : x)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// Scheda in attesa di conferma: "Salva lo stesso" chiama il suo inserimento.
+var schedaEsistenteSospesa = null;
+
+// Apre la finestra che segnala la scheda già presente e propone di aprirla.
+// opzioni: titolo, viewType, id, righe ([[etichetta, valore]]), salva.
+function avvisaSchedaEsistente(opzioni) {
+    schedaEsistenteSospesa = opzioni;
+    schedaEsistenteRitorno = null;
+    openModal('schedaEsistente');
+}
+
+// Avviso da riaprire con il pulsante "Torna all'avviso" della scheda
+// esistente: serve a tornare alla finestra di avviso senza perdere la scelta.
+var schedaEsistenteRitorno = null;
+
+function apriSchedaEsistente() {
+    var s = schedaEsistenteSospesa;
+    schedaEsistenteSospesa = null;
+    if (!s) return;
+    closeModal();
+    openModal(s.viewType, s.id);
+    // Nella scheda aperta compare in alto il pulsante per tornare indietro.
+    schedaEsistenteRitorno = s;
+    aggiungiPulsanteTornaAvviso(s);
+}
+
+// Aggiunge in cima alla scheda esistente il pulsante che riapre la finestra di
+// avviso "Scheda già esistente".
+function aggiungiPulsanteTornaAvviso(opzioniAvviso) {
+    var body = document.getElementById('modalBody');
+    if (!body) return;
+    var barra = document.createElement('div');
+    barra.className = 'scheda-esistente-indietro';
+    barra.innerHTML = '<button type="button" class="btn btn-sm btn-outline"><i class="fas fa-arrow-left"></i> Torna all\'avviso</button>';
+    barra.querySelector('button').addEventListener('click', function() {
+        schedaEsistenteRitorno = null;
+        schedaEsistenteSospesa = opzioniAvviso;
+        openModal('schedaEsistente');
+    });
+    body.insertBefore(barra, body.firstChild);
+}
+
+// Annulla dall'avviso: chiude la finestra e scarta la scelta in sospeso.
+function annullaSchedaEsistente() {
+    schedaEsistenteSospesa = null;
+    schedaEsistenteRitorno = null;
+    closeModal();
+}
+
+async function salvaSchedaEsistente() {
+    var s = schedaEsistenteSospesa;
+    schedaEsistenteSospesa = null;
+    schedaEsistenteRitorno = null;
+    if (!s || typeof s.salva !== 'function') return;
+    await s.salva();
+}
+
 // Salva una nuova delega: stessa logica della creazione di un contratto
 // (validazione, inserimento nel database, aggiornamento della lista, toast)
 async function saveDelega() {
@@ -2312,21 +2402,50 @@ async function saveDelega() {
         }
         var idx = appData.deleghe.findIndex(function(x) { return x.id === id; });
         if (idx >= 0) Object.assign(appData.deleghe[idx], dati);
-    } else {
-        var ins = await db.from('deleghe').insert(dati).select('id').single();
-        if (ins.error) {
-            console.error('Errore insert delega:', ins.error);
-            showToast('Errore salvataggio delega', 'error');
-            return;
-        }
-        appData.deleghe.push({ id: ins.data.id, ...dati });
+        closeModal();
+        renderDeleghe();
+        renderNotifications();
+        showToast('Delega aggiornata!', 'success');
+        return;
     }
+
+    // Nuova delega: se la scheda esiste già non si salva subito. Si segnala
+    // la scheda presente e si propone di aprirla.
+    var esistente = trovaSchedaEsistente('deleghe', cf, 0);
+    if (esistente) {
+        avvisaSchedaEsistente({
+            titolo: 'Delega',
+            viewType: 'viewDelega',
+            id: esistente.id,
+            righe: [
+                ['Soggetto', getDelegaLabel(esistente)],
+                ['Codice Fiscale', esistente.codice_fiscale || '-'],
+                ['Delega Unica', formatDate(esistente.data_scadenza_delega_unica)],
+                ['Cassetto Fiscale', formatDate(esistente.data_scadenza_cassetto_fiscale)],
+                ['Fatture e Corrispettivi', formatDate(esistente.data_scadenza_fatture_corrispettivi)]
+            ],
+            salva: function() { return inserisciDelega(dati); }
+        });
+        return;
+    }
+    await inserisciDelega(dati);
+}
+
+// Inserimento della nuova delega (usato anche dopo "Salva lo stesso").
+async function inserisciDelega(dati) {
+    var ins = await db.from('deleghe').insert(dati).select('id').single();
+    if (ins.error) {
+        console.error('Errore insert delega:', ins.error);
+        showToast('Errore salvataggio delega', 'error');
+        return;
+    }
+    appData.deleghe.push({ id: ins.data.id, ...dati });
     closeModal();
     renderDeleghe();
     // Aggiorna subito la campanella: una nuova scadenza entro i 20 giorni
     // compare senza aspettare la navigazione.
     renderNotifications();
-    showToast(id ? 'Delega aggiornata!' : 'Delega salvata!', 'success');
+    showToast('Delega salvata!', 'success');
 }
 
 // Scadenze delle deleghe: una riga per ogni data impostata (Delega Unica,
@@ -3033,21 +3152,49 @@ async function saveServizioFirma() {
         }
         var idx = (appData.servizi_firma || []).findIndex(function(x) { return x.id === id; });
         if (idx >= 0) Object.assign(appData.servizi_firma[idx], dati);
-    } else {
-        var ins = await db.from('servizi_firma').insert(dati).select('id').single();
-        if (ins.error) {
-            console.error('Errore insert servizio firma:', ins.error);
-            showToast('Errore salvataggio servizio', 'error');
-            return;
-        }
-        appData.servizi_firma.push({ id: ins.data.id, ...dati });
+        closeModal();
+        renderServiziFirma();
+        var pScadenzeUpd = document.getElementById('page-scadenze-firma-digitale');
+        if (pScadenzeUpd && pScadenzeUpd.classList.contains('active')) renderScadenzeFirma();
+        showToast('Servizio aggiornato!', 'success');
+        return;
     }
+
+    // Nuovo inserimento: se la scheda esiste già non si salva subito. Si
+    // segnala la scheda presente e si propone di aprirla.
+    var esistente = trovaSchedaEsistente('servizi_firma', cf, 0);
+    if (esistente) {
+        avvisaSchedaEsistente({
+            titolo: 'Inserimento',
+            viewType: 'viewServizioFirma',
+            id: esistente.id,
+            righe: [
+                ['Soggetto', getServizioFirmaLabel(esistente)],
+                ['Codice Fiscale', esistente.codice_fiscale || '-'],
+                ['Sezioni compilate', servizioFirmaCellaCompilati(esistente)]
+            ],
+            salva: function() { return inserisciServizioFirma(dati); }
+        });
+        return;
+    }
+    await inserisciServizioFirma(dati);
+}
+
+// Inserimento della nuova scheda Firma (usato anche dopo "Salva lo stesso").
+async function inserisciServizioFirma(dati) {
+    var ins = await db.from('servizi_firma').insert(dati).select('id').single();
+    if (ins.error) {
+        console.error('Errore insert servizio firma:', ins.error);
+        showToast('Errore salvataggio servizio', 'error');
+        return;
+    }
+    appData.servizi_firma.push({ id: ins.data.id, ...dati });
     closeModal();
     renderServiziFirma();
     // Se è aperta la pagina Scadenze della sezione, si aggiorna subito
     var pScadenze = document.getElementById('page-scadenze-firma-digitale');
     if (pScadenze && pScadenze.classList.contains('active')) renderScadenzeFirma();
-    showToast(id ? 'Servizio aggiornato!' : 'Servizio salvato!', 'success');
+    showToast('Servizio salvato!', 'success');
 }
 
 async function deleteServizioFirma(id) {
@@ -3273,15 +3420,45 @@ async function saveVerifica() {
         if (error) { console.error('Errore update verifica:', error); showToast('Errore salvataggio', 'error'); return; }
         var idx = appData.verifiche.findIndex(function(x) { return x.id === id; });
         if (idx >= 0) Object.assign(appData.verifiche[idx], d);
-    } else {
-        var { data, error } = await db.from('verifiche_antiriciclaggio').insert(d).select('id').single();
-        if (error) { console.error('Errore insert verifica:', error); showToast('Errore salvataggio', 'error'); return; }
-        appData.verifiche.push(Object.assign({ id: data.id }, d));
+        chiudiSalvataggioVerifica();
+        return;
     }
+
+    // Nuova verifica: se la scheda esiste già non si salva subito. Si segnala
+    // la scheda presente e si propone di aprirla.
+    var esistente = trovaSchedaEsistente('verifiche', cf, 0);
+    if (esistente) {
+        avvisaSchedaEsistente({
+            titolo: 'Verifica',
+            viewType: 'viewVerifica',
+            id: esistente.id,
+            righe: [
+                ['Soggetto', getVerificaLabel(esistente)],
+                ['Codice Fiscale', esistente.codice_fiscale || '-'],
+                ['Codice Fascicolo', esistente.codice_fascicolo || '-'],
+                ['Prossima Verifica', formatDate(esistente.data_prossima_verifica)],
+                ['Fine Monitoraggio', formatDate(esistente.data_fine_monitoraggio)]
+            ],
+            salva: function() { return inserisciVerifica(d); }
+        });
+        return;
+    }
+    await inserisciVerifica(d);
+}
+
+function chiudiSalvataggioVerifica() {
     closeModal();
     renderVerifiche();
     renderScadenzeAntiriciclaggio();
     showToast('Verifica salvata!', 'success');
+}
+
+// Inserimento della nuova verifica (usato anche dopo "Salva lo stesso").
+async function inserisciVerifica(d) {
+    var { data, error } = await db.from('verifiche_antiriciclaggio').insert(d).select('id').single();
+    if (error) { console.error('Errore insert verifica:', error); showToast('Errore salvataggio', 'error'); return; }
+    appData.verifiche.push(Object.assign({ id: data.id }, d));
+    chiudiSalvataggioVerifica();
 }
 
 async function deleteVerifica(id) {
@@ -3897,6 +4074,10 @@ document.addEventListener('click', function(e) {
         case 'edit-servizio-firma': openModal('editServizioFirma', id); break;
         case 'delete-servizio-firma': openModal('deleteServizioFirmaConfirm', id); break;
         case 'confirm-delete-servizio-firma': deleteServizioFirma(id); break;
+        // Scheda già esistente: apri quella presente oppure salva lo stesso.
+        case 'apri-scheda-esistente': apriSchedaEsistente(); break;
+        case 'salva-scheda-esistente': salvaSchedaEsistente(); break;
+        case 'annulla-scheda-esistente': annullaSchedaEsistente(); break;
         case 'add-ade-rs': aggiungiRigaRagioneSociale(); break;
         case 'remove-ade-rs': rimuoviRigaRagioneSociale(btn); break;
         case 'export-verifiche-excel': exportVerificheExcel(); break;
@@ -4932,10 +5113,35 @@ function openModal(type, id) {
         html += '<button type="button" class="btn btn-danger" data-action="confirm-delete-servizio-firma" data-id="' + id + '"><i class="fas fa-trash"></i> Elimina</button>';
         html += '</div>';
 
+    } else if (type === 'schedaEsistente') {
+        // La scheda con questo codice fiscale c'è già: si mostra quella
+        // esistente e si propone di aprirla invece di crearne una seconda.
+        var sx = schedaEsistenteSospesa;
+        if (!sx) return;
+        title.textContent = 'Scheda già esistente';
+        html = '<div style="padding:16px;background:var(--warning-bg);border-radius:var(--radius-md);margin-bottom:16px;border-left:4px solid var(--warning)">';
+        html += '<strong style="color:var(--warning)"><i class="fas fa-exclamation-triangle"></i> ' + escapeTestoScheda(sx.titolo) + ' già esistente</strong><br>';
+        html += '<span>Esiste già una scheda con questo codice fiscale. Puoi aprire quella esistente.</span>';
+        html += '</div>';
+        html += '<div style="padding:16px;background:var(--bg);border-radius:var(--radius-md)">';
+        (sx.righe || []).forEach(function(r) {
+            html += '<div class="contract-detail"><label>' + escapeTestoScheda(r[0]) + '</label><span>' + escapeTestoScheda(r[1]) + '</span></div>';
+        });
+        html += '</div>';
+        html += '<div class="form-actions full">';
+        html += '<button type="button" class="btn btn-outline" data-action="annulla-scheda-esistente"><i class="fas fa-times"></i> Annulla</button>';
+        html += '<button type="button" class="btn btn-outline" data-action="salva-scheda-esistente">Salva lo stesso</button>';
+        html += '<button type="button" class="btn btn-primary" data-action="apri-scheda-esistente"><i class="fas fa-folder-open"></i> Apri scheda esistente</button>';
+        html += '</div>';
+
     }
 
     body.innerHTML = html;
     overlay.classList.add('show');
+    // Nella finestra di avviso "Scheda già esistente" la X in alto è
+    // sostituita dal pulsante Annulla. Negli altri casi la X resta visibile.
+    var chiudiX = document.querySelector('#modalOverlay .modal-close');
+    if (chiudiX) chiudiX.style.display = (type === 'schedaEsistente') ? 'none' : '';
     // La finestrella si apre sempre dall'inizio: azzera lo scroll interno
     // (modal-body), così non riparte dal punto in cui si era arrivati
     // nell'ultima apertura del form.

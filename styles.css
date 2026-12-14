@@ -2173,6 +2173,12 @@ body.tabella-resize * {
     overscroll-behavior: contain;
 }
 
+/* Pulsante "Torna all'avviso" nella scheda esistente (Deleghe,
+   Antiriciclaggio, Firma digitale) */
+.scheda-esistente-indietro {
+    margin-bottom: 16px;
+}
+
 /* ---------- Confirm dialog (immobile esistente) ---------- */
 .confirm-overlay {
     position: fixed;
@@ -2632,6 +2638,7 @@ body.tabella-resize * {
 
 .form-actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: 10px;
     margin-top: 20px;
