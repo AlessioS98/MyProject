@@ -2023,6 +2023,31 @@ function renderDettaglioPromemoria(titolo, colonne, righeHtml, vuoto) {
             '</tr></thead><tbody>' + righe.join('') + '</tbody></table></div>';
     }
     el.body.scrollTop = 0;
+    // Di default la finestra si alza quanto basta per mostrare tutte le righe.
+    adattaAltezzaDettaglio();
+}
+
+// Altezza della finestra: si adatta all'elenco, così tutte le righe si vedono
+// senza scorrere. Se l'elenco è più alto dello schermo la finestra si ferma
+// poco sotto il bordo in alto. Si ricalcola a ogni apertura del programma e
+// a ogni cambio di pagina, sia in Generale sia in Promemoria.
+var DETTAGLIO_MARGINE_TOP = 60;
+
+function adattaAltezzaDettaglio() {
+    var el = getDettaglioPanelElements();
+    if (!el.panel || !el.body) return;
+    if (el.panel.hidden) return;
+    if (el.panel.classList.contains('dragging')) return;
+    var grip = document.getElementById('dettaglioGrip');
+    var header = el.panel.querySelector('.dettaglio-panel-header');
+    var scroll = el.body.querySelector('.dettaglio-panel-scroll');
+    var h = (grip ? grip.offsetHeight : 0) + (header ? header.offsetHeight : 0);
+    h += scroll ? scroll.offsetHeight : el.body.scrollHeight;
+    h += 2; // bordi superiore e inferiore
+    var max = Math.max(DETTAGLIO_ALTEZZA_MIN, window.innerHeight - DETTAGLIO_MARGINE_TOP);
+    h = Math.min(max, Math.max(DETTAGLIO_ALTEZZA_MIN, h));
+    el.panel.style.height = h + 'px';
+    aggiornaSpazioFinestra();
 }
 
 // Spazio in fondo alla pagina: segue l'altezza della finestra, così le ultime
@@ -2039,6 +2064,7 @@ function aggiornaVisibilitaDettaglio(page) {
     var el = getDettaglioPanelElements();
     if (!el.panel) return;
     el.panel.hidden = !(page === 'generale' || page === 'promemoria');
+    adattaAltezzaDettaglio();
 }
 
 function initDettaglioGenerale() {
@@ -2046,14 +2072,18 @@ function initDettaglioGenerale() {
     var grip = document.getElementById('dettaglioGrip');
     if (!el.panel || !el.body) return;
 
-    // Altezza scelta l'ultima volta (o quella predefinita)
-    var salvata = parseInt(localStorage.getItem('altezzaDettaglioGenerale'), 10);
-    if (salvata > 0) el.panel.style.height = salvata + 'px';
+    // A ogni avvio del programma l'altezza riparte da zero: la finestra si
+    // alza quanto basta per mostrare tutte le righe.
+    try { localStorage.removeItem('altezzaDettaglioGenerale'); } catch (err) {}
+    el.panel.style.height = '';
 
     // La finestra si vede nelle pagine Generale e Promemoria; l'elenco lo
     // disegnano renderGeneralePromemoria e renderPromemoriaFatti.
     aggiornaVisibilitaDettaglio(paginaAttiva());
     aggiornaSpazioFinestra();
+
+    // Segue l'altezza dello schermo
+    window.addEventListener('resize', adattaAltezzaDettaglio);
 
     // Grip in alto: trascinando verso l'alto la finestra cresce
     if (grip) {
@@ -2096,11 +2126,11 @@ function initDettaglioGenerale() {
         grip.addEventListener('pointerup', fineTrascinamento);
         grip.addEventListener('pointercancel', fineTrascinamento);
 
-        // Doppio clic sul grip: torna all'altezza predefinita
+        // Doppio clic sul grip: torna all'altezza automatica (quella che
+        // mostra tutte le righe)
         grip.addEventListener('dblclick', function() {
-            el.panel.style.height = DETTAGLIO_ALTEZZA_DEFAULT + 'px';
-            aggiornaSpazioFinestra();
             try { localStorage.removeItem('altezzaDettaglioGenerale'); } catch (err) {}
+            adattaAltezzaDettaglio();
         });
     }
 }
@@ -2262,91 +2292,89 @@ function renderDeleghe() {
 // ============================================
 // SCHEDA GIÀ ESISTENTE (Deleghe, Antiriciclaggio, Firma)
 // ============================================
-// Prima di inserire una scheda nuova si controlla se ne esiste già una con lo
-// stesso codice fiscale: in quel caso l'app lo segnala e propone la scheda
-// esistente invece di crearne una seconda.
+// Quando si compila una scheda si controlla subito se ne esiste già una con
+// gli stessi dati (codice fiscale, cognome e nome oppure ragione sociale).
+// In quel caso il form mostra un avviso di pericolo e blocca il salvataggio.
 
 // Codice fiscale usato per il confronto: maiuscolo, senza spazi e simboli.
 function chiaveCodiceFiscale(cf) {
     return String(cf == null ? '' : cf).toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
-// Cerca la scheda con lo stesso codice fiscale nella sezione indicata
-// ('deleghe', 'verifiche' oppure 'servizi_firma').
-function trovaSchedaEsistente(sezione, cf, idEscluso) {
-    var chiave = chiaveCodiceFiscale(cf);
-    if (!chiave) return null;
+// Testo per il confronto di nomi e ragioni sociali: senza spazi in più e
+// senza differenze tra maiuscole e minuscole.
+function chiaveTestoScheda(x) {
+    return String(x == null ? '' : x).trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+// Cerca una scheda con gli stessi dati nella sezione indicata ('deleghe',
+// 'verifiche' oppure 'servizi_firma'). idEscluso è la scheda che si sta
+// modificando, che non deve risultare un doppione di sé stessa.
+function trovaSchedaDuplicata(sezione, dati, idEscluso) {
     var lista = sezione === 'deleghe' ? appData.deleghe
         : sezione === 'verifiche' ? appData.verifiche
         : appData.servizi_firma;
-    var trovata = (lista || []).find(function(r) {
-        return r.id !== idEscluso && chiaveCodiceFiscale(r.codice_fiscale) === chiave;
-    });
-    return trovata || null;
+    dati = dati || {};
+    var cf = chiaveCodiceFiscale(dati.codice_fiscale);
+    var rag = chiaveTestoScheda(dati.ragione_sociale);
+    var cog = chiaveTestoScheda(dati.cognome);
+    var nom = chiaveTestoScheda(dati.nome);
+    if (!cf && !rag && !(cog && nom)) return null;
+    return (lista || []).find(function(r) {
+        if (r.id === idEscluso) return false;
+        if (cf && chiaveCodiceFiscale(r.codice_fiscale) === cf) return true;
+        if (rag && chiaveTestoScheda(r.ragione_sociale) === rag) return true;
+        if (cog && nom && chiaveTestoScheda(r.cognome) === cog && chiaveTestoScheda(r.nome) === nom) return true;
+        return false;
+    }) || null;
 }
 
-// Testo semplice da mettere nell'HTML della finestra.
+// Testo semplice da mettere nell'HTML dell'avviso.
 function escapeTestoScheda(x) {
     return String(x == null ? '' : x)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;')
         .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-// Scheda in attesa di conferma: "Salva lo stesso" chiama il suo inserimento.
-var schedaEsistenteSospesa = null;
-
-// Apre la finestra che segnala la scheda già presente e propone di aprirla.
-// opzioni: titolo, viewType, id, righe ([[etichetta, valore]]), salva.
-function avvisaSchedaEsistente(opzioni) {
-    schedaEsistenteSospesa = opzioni;
-    schedaEsistenteRitorno = null;
-    openModal('schedaEsistente');
+// Nome della scheda per i messaggi.
+function nomeSchedaSezione(sezione) {
+    return sezione === 'deleghe' ? 'Delega' : sezione === 'verifiche' ? 'Verifica' : 'Inserimento';
 }
 
-// Avviso da riaprire con il pulsante "Torna all'avviso" della scheda
-// esistente: serve a tornare alla finestra di avviso senza perdere la scelta.
-var schedaEsistenteRitorno = null;
-
-function apriSchedaEsistente() {
-    var s = schedaEsistenteSospesa;
-    schedaEsistenteSospesa = null;
-    if (!s) return;
-    closeModal();
-    openModal(s.viewType, s.id);
-    // Nella scheda aperta compare in alto il pulsante per tornare indietro.
-    schedaEsistenteRitorno = s;
-    aggiungiPulsanteTornaAvviso(s);
+// Controlla i dati del form e aggiorna l'avviso "già esistente": se c'è un
+// doppione mostra il messaggio di pericolo e disabilita Salva, altrimenti
+// toglie l'avviso. Restituisce la scheda trovata (o null).
+function aggiornaAvvisoDuplicato(form, sezione, avvisoId, getDati, getId) {
+    var box = document.getElementById(avvisoId);
+    if (!form || !box) return null;
+    var id = parseInt(getId ? getId() : 0, 10) || 0;
+    var esistente = trovaSchedaDuplicata(sezione, getDati(), id);
+    var salvaBtn = form.querySelector('button[type="submit"]');
+    if (esistente) {
+        var cfTrovato = esistente.codice_fiscale ? ' (CF ' + escapeTestoScheda(esistente.codice_fiscale) + ')' : '';
+        box.innerHTML = '<i class="fas fa-exclamation-triangle"></i> <strong>' + nomeSchedaSezione(sezione) + ' già esistente' + cfTrovato + '.</strong> ' +
+            'Esiste già una scheda con questi dati: il salvataggio è bloccato. Modifica quella esistente oppure cambia i dati.';
+        box.hidden = false;
+        if (salvaBtn) salvaBtn.disabled = true;
+    } else {
+        box.innerHTML = '';
+        box.hidden = true;
+        if (salvaBtn) salvaBtn.disabled = false;
+    }
+    return esistente;
 }
 
-// Aggiunge in cima alla scheda esistente il pulsante che riapre la finestra di
-// avviso "Scheda già esistente".
-function aggiungiPulsanteTornaAvviso(opzioniAvviso) {
-    var body = document.getElementById('modalBody');
-    if (!body) return;
-    var barra = document.createElement('div');
-    barra.className = 'scheda-esistente-indietro';
-    barra.innerHTML = '<button type="button" class="btn btn-sm btn-outline"><i class="fas fa-arrow-left"></i> Torna all\'avviso</button>';
-    barra.querySelector('button').addEventListener('click', function() {
-        schedaEsistenteRitorno = null;
-        schedaEsistenteSospesa = opzioniAvviso;
-        openModal('schedaEsistente');
-    });
-    body.insertBefore(barra, body.firstChild);
-}
-
-// Annulla dall'avviso: chiude la finestra e scarta la scelta in sospeso.
-function annullaSchedaEsistente() {
-    schedaEsistenteSospesa = null;
-    schedaEsistenteRitorno = null;
-    closeModal();
-}
-
-async function salvaSchedaEsistente() {
-    var s = schedaEsistenteSospesa;
-    schedaEsistenteSospesa = null;
-    schedaEsistenteRitorno = null;
-    if (!s || typeof s.salva !== 'function') return;
-    await s.salva();
+// Collega i controlli al form: l'avviso si aggiorna mentre si scrive, quando
+// si sceglie un suggerimento e quando si cambia il tipo.
+function collegaAvvisoDuplicato(form, sezione, avvisoId, getDati, getId) {
+    if (!form) return null;
+    var aggiorna = function() { return aggiornaAvvisoDuplicato(form, sezione, avvisoId, getDati, getId); };
+    form.addEventListener('input', aggiorna);
+    form.addEventListener('change', aggiorna);
+    form.addEventListener('focusout', aggiorna);
+    form.addEventListener('click', function() { setTimeout(aggiorna, 0); });
+    aggiorna();
+    return aggiorna;
 }
 
 // Salva una nuova delega: stessa logica della creazione di un contratto
@@ -2392,6 +2420,13 @@ async function saveDelega() {
         return;
     }
 
+    // Scheda con gli stessi dati già presente in un'altra scheda: salvataggio
+    // bloccato.
+    if (trovaSchedaDuplicata('deleghe', dati, id)) {
+        showToast('Esiste già una delega con questi dati: salvataggio bloccato.', 'error');
+        return;
+    }
+
     if (id) {
         // Modifica di una delega esistente
         var upd = await db.from('deleghe').update(dati).eq('id', id);
@@ -2409,29 +2444,10 @@ async function saveDelega() {
         return;
     }
 
-    // Nuova delega: se la scheda esiste già non si salva subito. Si segnala
-    // la scheda presente e si propone di aprirla.
-    var esistente = trovaSchedaEsistente('deleghe', cf, 0);
-    if (esistente) {
-        avvisaSchedaEsistente({
-            titolo: 'Delega',
-            viewType: 'viewDelega',
-            id: esistente.id,
-            righe: [
-                ['Soggetto', getDelegaLabel(esistente)],
-                ['Codice Fiscale', esistente.codice_fiscale || '-'],
-                ['Delega Unica', formatDate(esistente.data_scadenza_delega_unica)],
-                ['Cassetto Fiscale', formatDate(esistente.data_scadenza_cassetto_fiscale)],
-                ['Fatture e Corrispettivi', formatDate(esistente.data_scadenza_fatture_corrispettivi)]
-            ],
-            salva: function() { return inserisciDelega(dati); }
-        });
-        return;
-    }
     await inserisciDelega(dati);
 }
 
-// Inserimento della nuova delega (usato anche dopo "Salva lo stesso").
+// Inserimento della nuova delega.
 async function inserisciDelega(dati) {
     var ins = await db.from('deleghe').insert(dati).select('id').single();
     if (ins.error) {
@@ -2562,8 +2578,9 @@ function delegaFormHtml(d) {
         return x ? String(x).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') : '';
     };
     var dataVal = function(x) { return x ? String(x).slice(0, 10) : ''; };
-    var html = '<form id="delegaForm" class="form-grid">';
+    var     html = '<form id="delegaForm" class="form-grid">';
     html += '<input type="hidden" id="dl_id" value="' + (d && d.id ? d.id : '') + '">';
+    html += '<div class="scheda-duplicata-avviso full" id="dlAvvisoDuplicato" hidden></div>';
     html += '<div class="form-group full"><label>Tipo</label>';
     html += '<div class="radio-group" style="display:flex;gap:16px;margin-top:6px">';
     html += '<label class="radio-label" style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="radio" name="dl_tipo" value="pf"' + (!isAz ? ' checked' : '') + ' onchange="toggleDelegaType(this.value)"> Persona Fisica</label>';
@@ -3034,6 +3051,7 @@ function servizioFirmaFormHtml(s) {
     var chk = function(k) { return s[k] ? ' checked' : ''; };
     var html = '<form id="servizioFirmaForm" class="form-grid">';
     html += '<input type="hidden" id="sf_id" value="' + (s.id || '') + '">';
+    html += '<div class="scheda-duplicata-avviso full" id="sfAvvisoDuplicato" hidden></div>';
 
     html += '<div class="form-section-title full"><i class="fas fa-circle-plus"></i> Inserimento</div>';
     html += '<div class="form-group"><label>Codice Fiscale <span class="req">*</span></label><input type="text" id="sf_cf" autocomplete="off" value="' + v('codice_fiscale') + '" required></div>';
@@ -3067,7 +3085,7 @@ function servizioFirmaFormHtml(s) {
 
     html += '<div class="form-section-title full"><i class="fas fa-id-badge"></i> SPID</div>';
     html += '<div class="form-group"><label>Gestore</label><input type="text" id="sf_spid_gestore" autocomplete="off" value="' + v('spid_gestore') + '"></div>';
-    html += '<div class="form-group"><label>Nome Utente</label><input type="text" id="sf_spid_nome_utente" autocomplete="off" value="' + v('spid_nome_utente') + '"></div>';
+    html += '<div class="form-group"><label>Nome Utente</label><input type="text" id="sf_spid_nome_utente" autocomplete="off" data-case-skip="1" value="' + v('spid_nome_utente') + '"></div>';
     html += '<div class="form-group"><label>Password</label><input type="text" id="sf_spid_password" autocomplete="off" data-case-skip="1" value="' + v('spid_password') + '"></div>';
     html += '<div class="form-group"><label>PIN Applicazione</label><input type="text" id="sf_spid_pin" autocomplete="off" value="' + v('spid_pin_applicazione') + '"></div>';
 
@@ -3142,6 +3160,12 @@ async function saveServizioFirma() {
         ts_pin: val('sf_ts_pin') || null
     };
     var id = parseInt(val('sf_id'), 10) || 0;
+    // Scheda con gli stessi dati già presente in un'altra scheda: salvataggio
+    // bloccato.
+    if (trovaSchedaDuplicata('servizi_firma', dati, id)) {
+        showToast('Esiste già una scheda con questi dati: salvataggio bloccato.', 'error');
+        return;
+    }
     if (id) {
         // Modifica di un inserimento esistente
         var upd = await db.from('servizi_firma').update(dati).eq('id', id);
@@ -3160,27 +3184,10 @@ async function saveServizioFirma() {
         return;
     }
 
-    // Nuovo inserimento: se la scheda esiste già non si salva subito. Si
-    // segnala la scheda presente e si propone di aprirla.
-    var esistente = trovaSchedaEsistente('servizi_firma', cf, 0);
-    if (esistente) {
-        avvisaSchedaEsistente({
-            titolo: 'Inserimento',
-            viewType: 'viewServizioFirma',
-            id: esistente.id,
-            righe: [
-                ['Soggetto', getServizioFirmaLabel(esistente)],
-                ['Codice Fiscale', esistente.codice_fiscale || '-'],
-                ['Sezioni compilate', servizioFirmaCellaCompilati(esistente)]
-            ],
-            salva: function() { return inserisciServizioFirma(dati); }
-        });
-        return;
-    }
     await inserisciServizioFirma(dati);
 }
 
-// Inserimento della nuova scheda Firma (usato anche dopo "Salva lo stesso").
+// Inserimento della nuova scheda Firma.
 async function inserisciServizioFirma(dati) {
     var ins = await db.from('servizi_firma').insert(dati).select('id').single();
     if (ins.error) {
@@ -3328,6 +3335,7 @@ function verificaFormHtml(v) {
     var dataVal = function(x) { return x ? String(x).slice(0, 10) : ''; };
     var html = '<form id="verificaForm" class="form-grid">';
     html += '<input type="hidden" id="vf_id" value="' + (v && v.id ? v.id : '') + '">';
+    html += '<div class="scheda-duplicata-avviso full" id="vfAvvisoDuplicato" hidden></div>';
     html += '<div class="form-group full"><label>Tipo</label>';
     html += '<div class="radio-group" style="display:flex;gap:16px;margin-top:6px">';
     html += '<label class="radio-label" style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="radio" name="vf_tipo" value="pf"' + (!isAz ? ' checked' : '') + ' onchange="toggleVerificaType(this.value)"> Persona Fisica</label>';
@@ -3415,6 +3423,13 @@ async function saveVerifica() {
         note: (document.getElementById('vf_note') || {}).value ? document.getElementById('vf_note').value.trim() || null : null
     };
 
+    // Scheda con gli stessi dati già presente in un'altra scheda: salvataggio
+    // bloccato.
+    if (trovaSchedaDuplicata('verifiche', d, id)) {
+        showToast('Esiste già una verifica con questi dati: salvataggio bloccato.', 'error');
+        return;
+    }
+
     if (id) {
         var { error } = await db.from('verifiche_antiriciclaggio').update(d).eq('id', id);
         if (error) { console.error('Errore update verifica:', error); showToast('Errore salvataggio', 'error'); return; }
@@ -3424,25 +3439,6 @@ async function saveVerifica() {
         return;
     }
 
-    // Nuova verifica: se la scheda esiste già non si salva subito. Si segnala
-    // la scheda presente e si propone di aprirla.
-    var esistente = trovaSchedaEsistente('verifiche', cf, 0);
-    if (esistente) {
-        avvisaSchedaEsistente({
-            titolo: 'Verifica',
-            viewType: 'viewVerifica',
-            id: esistente.id,
-            righe: [
-                ['Soggetto', getVerificaLabel(esistente)],
-                ['Codice Fiscale', esistente.codice_fiscale || '-'],
-                ['Codice Fascicolo', esistente.codice_fascicolo || '-'],
-                ['Prossima Verifica', formatDate(esistente.data_prossima_verifica)],
-                ['Fine Monitoraggio', formatDate(esistente.data_fine_monitoraggio)]
-            ],
-            salva: function() { return inserisciVerifica(d); }
-        });
-        return;
-    }
     await inserisciVerifica(d);
 }
 
@@ -3453,7 +3449,7 @@ function chiudiSalvataggioVerifica() {
     showToast('Verifica salvata!', 'success');
 }
 
-// Inserimento della nuova verifica (usato anche dopo "Salva lo stesso").
+// Inserimento della nuova verifica.
 async function inserisciVerifica(d) {
     var { data, error } = await db.from('verifiche_antiriciclaggio').insert(d).select('id').single();
     if (error) { console.error('Errore insert verifica:', error); showToast('Errore salvataggio', 'error'); return; }
@@ -4074,10 +4070,6 @@ document.addEventListener('click', function(e) {
         case 'edit-servizio-firma': openModal('editServizioFirma', id); break;
         case 'delete-servizio-firma': openModal('deleteServizioFirmaConfirm', id); break;
         case 'confirm-delete-servizio-firma': deleteServizioFirma(id); break;
-        // Scheda già esistente: apri quella presente oppure salva lo stesso.
-        case 'apri-scheda-esistente': apriSchedaEsistente(); break;
-        case 'salva-scheda-esistente': salvaSchedaEsistente(); break;
-        case 'annulla-scheda-esistente': annullaSchedaEsistente(); break;
         case 'add-ade-rs': aggiungiRigaRagioneSociale(); break;
         case 'remove-ade-rs': rimuoviRigaRagioneSociale(btn); break;
         case 'export-verifiche-excel': exportVerificheExcel(); break;
@@ -5113,35 +5105,12 @@ function openModal(type, id) {
         html += '<button type="button" class="btn btn-danger" data-action="confirm-delete-servizio-firma" data-id="' + id + '"><i class="fas fa-trash"></i> Elimina</button>';
         html += '</div>';
 
-    } else if (type === 'schedaEsistente') {
-        // La scheda con questo codice fiscale c'è già: si mostra quella
-        // esistente e si propone di aprirla invece di crearne una seconda.
-        var sx = schedaEsistenteSospesa;
-        if (!sx) return;
-        title.textContent = 'Scheda già esistente';
-        html = '<div style="padding:16px;background:var(--warning-bg);border-radius:var(--radius-md);margin-bottom:16px;border-left:4px solid var(--warning)">';
-        html += '<strong style="color:var(--warning)"><i class="fas fa-exclamation-triangle"></i> ' + escapeTestoScheda(sx.titolo) + ' già esistente</strong><br>';
-        html += '<span>Esiste già una scheda con questo codice fiscale. Puoi aprire quella esistente.</span>';
-        html += '</div>';
-        html += '<div style="padding:16px;background:var(--bg);border-radius:var(--radius-md)">';
-        (sx.righe || []).forEach(function(r) {
-            html += '<div class="contract-detail"><label>' + escapeTestoScheda(r[0]) + '</label><span>' + escapeTestoScheda(r[1]) + '</span></div>';
-        });
-        html += '</div>';
-        html += '<div class="form-actions full">';
-        html += '<button type="button" class="btn btn-outline" data-action="annulla-scheda-esistente"><i class="fas fa-times"></i> Annulla</button>';
-        html += '<button type="button" class="btn btn-outline" data-action="salva-scheda-esistente">Salva lo stesso</button>';
-        html += '<button type="button" class="btn btn-primary" data-action="apri-scheda-esistente"><i class="fas fa-folder-open"></i> Apri scheda esistente</button>';
-        html += '</div>';
-
     }
 
     body.innerHTML = html;
     overlay.classList.add('show');
-    // Nella finestra di avviso "Scheda già esistente" la X in alto è
-    // sostituita dal pulsante Annulla. Negli altri casi la X resta visibile.
     var chiudiX = document.querySelector('#modalOverlay .modal-close');
-    if (chiudiX) chiudiX.style.display = (type === 'schedaEsistente') ? 'none' : '';
+    if (chiudiX) chiudiX.style.display = '';
     // La finestrella si apre sempre dall'inizio: azzera lo scroll interno
     // (modal-body), così non riparte dal punto in cui si era arrivati
     // nell'ultima apertura del form.
@@ -5241,6 +5210,17 @@ function openModal(type, id) {
         setupPersonFieldAutocomplete(document.getElementById('dl_cognome'), 'cognome');
         setupPersonFieldAutocomplete(document.getElementById('dl_nome'), 'nome');
         setupPersonFieldAutocomplete(document.getElementById('dl_rs'), 'ragione_sociale');
+        // Avviso "scheda già esistente" mentre si compilano i campi.
+        collegaAvvisoDuplicato(dlf, 'deleghe', 'dlAvvisoDuplicato', function() {
+            var isAz = getDelegaType() === 'azienda';
+            var campo = function(cid) { var e = document.getElementById(cid); return e ? e.value.trim() : ''; };
+            return {
+                codice_fiscale: campo('dl_cf'),
+                cognome: isAz ? '' : campo('dl_cognome'),
+                nome: isAz ? '' : campo('dl_nome'),
+                ragione_sociale: isAz ? campo('dl_rs') : ''
+            };
+        }, function() { return (document.getElementById('dl_id') || {}).value; });
         var dlCf = document.getElementById('dl_cf');
         if (dlCf) setupCfAutocomplete(dlCf, dlf, {
             // Suggerimenti solo del tipo scelto nella finestra
@@ -5275,6 +5255,17 @@ function openModal(type, id) {
         setupPersonFieldAutocomplete(document.getElementById('vf_cognome'), 'cognome');
         setupPersonFieldAutocomplete(document.getElementById('vf_nome'), 'nome');
         setupPersonFieldAutocomplete(document.getElementById('vf_rs'), 'ragione_sociale');
+        // Avviso "scheda già esistente" mentre si compilano i campi.
+        collegaAvvisoDuplicato(vf, 'verifiche', 'vfAvvisoDuplicato', function() {
+            var isAz = getVerificaTipo() === 'azienda';
+            var campo = function(cid) { var e = document.getElementById(cid); return e ? e.value.trim() : ''; };
+            return {
+                codice_fiscale: campo('vf_cf'),
+                cognome: isAz ? '' : campo('vf_cognome'),
+                nome: isAz ? '' : campo('vf_nome'),
+                ragione_sociale: isAz ? campo('vf_rs') : ''
+            };
+        }, function() { return (document.getElementById('vf_id') || {}).value; });
         var vfCf = document.getElementById('vf_cf');
         if (vfCf) setupCfAutocomplete(vfCf, vf, {
             // Suggerimenti solo del tipo scelto nella finestra
@@ -5340,6 +5331,16 @@ function openModal(type, id) {
         setupPersonFieldAutocomplete(document.getElementById('sf_cognome'), 'cognome');
         setupPersonFieldAutocomplete(document.getElementById('sf_nome'), 'nome');
 
+        // Avviso "scheda già esistente" mentre si compilano i campi.
+        collegaAvvisoDuplicato(sff, 'servizi_firma', 'sfAvvisoDuplicato', function() {
+            var campo = function(cid) { var e = document.getElementById(cid); return e ? e.value.trim() : ''; };
+            return {
+                codice_fiscale: campo('sf_cf'),
+                cognome: campo('sf_cognome'),
+                nome: campo('sf_nome')
+            };
+        }, function() { return (document.getElementById('sf_id') || {}).value; });
+
         // Il codice fiscale dell'Inserimento viene riportato in automatico nel
         // campo Codice Fiscale della sezione ADE. Un codice diverso scritto a
         // mano nell'ADE resta com'è: si sovrascrive solo il valore vuoto o
@@ -5354,13 +5355,28 @@ function openModal(type, id) {
             if (attuale === '' || attuale === ultimoCfInserimento) sfAdeCf.value = v;
             ultimoCfInserimento = v;
         };
+        // Il campo ADE si compila da solo quando nella parte Inserimento ci
+        // sono codice fiscale, cognome e nome: appena i tre campi sono pieni
+        // (anche mentre si scrive l'ultimo), il codice fiscale viene copiato.
+        var sincronizzaCfAdeSeCompleto = function() {
+            var cog = document.getElementById('sf_cognome');
+            var nom = document.getElementById('sf_nome');
+            if (!sfCf || !cog || !nom) return;
+            if (!String(sfCf.value || '').trim()) return;
+            if (!String(cog.value || '').trim()) return;
+            if (!String(nom.value || '').trim()) return;
+            sincronizzaCfAde();
+        };
         if (sfCf) {
-            // Solo quando si esce dal campo (codice finito di scrivere), non a
-            // ogni singolo carattere digitato.
-            sfCf.addEventListener('blur', sincronizzaCfAde);
-            // Copre anche i valori scritti dai suggerimenti (scelta con il mouse)
-            sff.addEventListener('click', sincronizzaCfAde);
+            sfCf.addEventListener('input', sincronizzaCfAdeSeCompleto);
+            sfCf.addEventListener('blur', sincronizzaCfAdeSeCompleto);
         }
+        var sfCognomeEl = document.getElementById('sf_cognome');
+        var sfNomeEl = document.getElementById('sf_nome');
+        if (sfCognomeEl) sfCognomeEl.addEventListener('input', sincronizzaCfAdeSeCompleto);
+        if (sfNomeEl) sfNomeEl.addEventListener('input', sincronizzaCfAdeSeCompleto);
+        // Copre anche i valori scritti dai suggerimenti (scelta con il mouse)
+        sff.addEventListener('click', function() { setTimeout(sincronizzaCfAdeSeCompleto, 0); });
 
         if (sfCf) setupCfAutocomplete(sfCf, sff, {
             tipo: 'pf',
@@ -5369,7 +5385,7 @@ function openModal(type, id) {
                 var n = document.getElementById('sf_nome');
                 if (c) c.value = p.cognome || '';
                 if (n) n.value = p.nome || '';
-                sincronizzaCfAde();
+                sincronizzaCfAdeSeCompleto();
             }
         });
     }

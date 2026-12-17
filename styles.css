@@ -2173,11 +2173,26 @@ body.tabella-resize * {
     overscroll-behavior: contain;
 }
 
-/* Pulsante "Torna all'avviso" nella scheda esistente (Deleghe,
-   Antiriciclaggio, Firma digitale) */
-.scheda-esistente-indietro {
-    margin-bottom: 16px;
+/* Avviso di scheda già esistente dentro il form (Deleghe, Antiriciclaggio,
+   Firma digitale): si vede mentre si compilano i dati e blocca il salvataggio */
+.scheda-duplicata-avviso {
+    padding: 12px 16px;
+    background: var(--warning-bg);
+    border-left: 4px solid var(--warning);
+    border-radius: var(--radius-md);
+    color: var(--text);
+    font-size: 0.88rem;
+    line-height: 1.45;
 }
+
+.scheda-duplicata-avviso[hidden] { display: none; }
+
+.scheda-duplicata-avviso i {
+    color: var(--warning);
+    margin-right: 6px;
+}
+
+.scheda-duplicata-avviso strong { color: var(--warning); }
 
 /* ---------- Confirm dialog (immobile esistente) ---------- */
 .confirm-overlay {
