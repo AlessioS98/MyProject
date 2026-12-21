@@ -2183,12 +2183,28 @@ body.tabella-resize * {
     color: var(--text);
     font-size: 0.88rem;
     line-height: 1.45;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
 }
 
 .scheda-duplicata-avviso[hidden] { display: none; }
 
-.scheda-duplicata-avviso i {
+.scheda-duplicata-avviso > i {
     color: var(--warning);
+}
+
+.scheda-duplicata-avviso .scheda-duplicata-testo { flex: 1 1 220px; }
+
+.scheda-duplicata-avviso .scheda-duplicata-apri {
+    flex: 0 0 auto;
+    margin-left: auto;
+    white-space: nowrap;
+}
+
+.scheda-duplicata-avviso .scheda-duplicata-apri i {
+    color: inherit;
     margin-right: 6px;
 }
 

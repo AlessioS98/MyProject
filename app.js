@@ -2352,8 +2352,15 @@ function aggiornaAvvisoDuplicato(form, sezione, avvisoId, getDati, getId) {
     var salvaBtn = form.querySelector('button[type="submit"]');
     if (esistente) {
         var cfTrovato = esistente.codice_fiscale ? ' (CF ' + escapeTestoScheda(esistente.codice_fiscale) + ')' : '';
-        box.innerHTML = '<i class="fas fa-exclamation-triangle"></i> <strong>' + nomeSchedaSezione(sezione) + ' già esistente' + cfTrovato + '.</strong> ' +
-            'Esiste già una scheda con questi dati: il salvataggio è bloccato. Modifica quella esistente oppure cambia i dati.';
+        // Pulsante per visualizzare la scheda già esistente che ha bloccato il
+        // salvataggio.
+        var azioneApri = sezione === 'deleghe' ? 'view-delega'
+            : sezione === 'verifiche' ? 'view-verifica'
+            : 'view-servizio-firma';
+        box.innerHTML = '<i class="fas fa-exclamation-triangle"></i>' +
+            '<span class="scheda-duplicata-testo"><strong>' + nomeSchedaSezione(sezione) + ' già esistente' + cfTrovato + '.</strong> ' +
+            'Esiste già una scheda con questi dati: il salvataggio è bloccato. Modifica quella esistente oppure cambia i dati.</span>' +
+            '<button type="button" class="btn btn-outline btn-sm scheda-duplicata-apri" data-action="' + azioneApri + '" data-id="' + esistente.id + '" title="Visualizza la scheda esistente"><i class="fas fa-eye"></i> Visualizza scheda</button>';
         box.hidden = false;
         if (salvaBtn) salvaBtn.disabled = true;
     } else {
@@ -3842,7 +3849,7 @@ function promemoriaFormHtml(p) {
     var html = '<form id="promemoriaForm" class="form-grid">';
     html += '<input type="hidden" id="pr_id" value="' + (p && p.id ? p.id : '') + '">';
     html += '<div class="form-group full"><label>Descrizione <span class="req">*</span></label><input type="text" id="pr_descrizione" autocomplete="off" value="' + esc(p && p.descrizione) + '" required></div>';
-    html += '<div class="form-group"><label>Scadenza</label><input type="date" id="pr_scadenza" autocomplete="off" value="' + dataVal(p && p.data_scadenza) + '"></div>';
+    html += '<div class="form-group"><label>Scadenza</label><input type="date" id="pr_scadenza" autocomplete="off" data-scadenza-originale="' + dataVal(p && p.data_scadenza) + '" value="' + dataVal(p && p.data_scadenza) + '"></div>';
     html += '<div class="form-group"><label>Fatto</label><label class="radio-label" style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:8px"><input type="checkbox" id="pr_fatto"' + (p && p.fatto ? ' checked' : '') + '> Fatto</label></div>';
     html += '<div class="form-group full"><label>Note</label><textarea id="pr_note">' + esc(p && p.note) + '</textarea></div>';
     html += '<div class="form-actions full"><button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> Salva</button></div>';
@@ -3860,6 +3867,14 @@ async function savePromemoria() {
     if (!descrizione) {
         showToast('Inserisci la descrizione del promemoria.', 'error');
         return;
+    }
+    // Se la data di scadenza di un promemoria già "Fatto" cambia, il promemoria
+    // torna da fare: la casella Fatto si toglie in automatico.
+    if (id) {
+        var esistentePr = (appData.promemoria || []).find(function(x) { return x.id === id; });
+        if (esistentePr && esistentePr.fatto && String(esistentePr.data_scadenza || '').slice(0, 10) !== String(dataScadenza || '')) {
+            fatto = 0;
+        }
     }
     var dati = {
         descrizione: descrizione,
@@ -5319,7 +5334,24 @@ function openModal(type, id) {
     }
 
     var prf = document.getElementById('promemoriaForm');
-    if (prf) prf.addEventListener('submit', function(e) { e.preventDefault(); savePromemoria(); });
+    if (prf) {
+        prf.addEventListener('submit', function(e) { e.preventDefault(); savePromemoria(); });
+        // Promemoria già "Fatto": se si cambia la data di scadenza, la casella
+        // Fatto si toglie in automatico mentre si compila la finestra.
+        var prScadenza = document.getElementById('pr_scadenza');
+        var prFatto = document.getElementById('pr_fatto');
+        var controllaCambioScadenza = function() {
+            if (!prScadenza || !prFatto) return;
+            var originale = String(prScadenza.getAttribute('data-scadenza-originale') || '');
+            if (String(prScadenza.value || '') !== originale && prFatto.checked) {
+                prFatto.checked = false;
+            }
+        };
+        if (prScadenza) {
+            prScadenza.addEventListener('input', controllaCambioScadenza);
+            prScadenza.addEventListener('change', controllaCambioScadenza);
+        }
+    }
 
     var sff = document.getElementById('servizioFirmaForm');
     if (sff) {
@@ -5341,42 +5373,52 @@ function openModal(type, id) {
             };
         }, function() { return (document.getElementById('sf_id') || {}).value; });
 
-        // Il codice fiscale dell'Inserimento viene riportato in automatico nel
-        // campo Codice Fiscale della sezione ADE. Un codice diverso scritto a
-        // mano nell'ADE resta com'è: si sovrascrive solo il valore vuoto o
-        // quello copiato in precedenza.
+        // Campi della sezione ADE (il Codice Fiscale dell'ADE escluso).
         var sfCf = document.getElementById('sf_cf');
         var sfAdeCf = document.getElementById('sf_ade_cf');
-        var ultimoCfInserimento = '';
+        var ultimoCfCopiato = '';
+        var campiAdeCompilabili = function() {
+            return [
+                document.getElementById('sf_ade_password_iniziale'),
+                document.getElementById('sf_ade_password'),
+                document.getElementById('sf_ade_pin'),
+                document.getElementById('sf_ade_dismesso'),
+                document.getElementById('sf_ade_note')
+            ].concat(Array.prototype.slice.call(document.querySelectorAll('#sf_ade_rs_list .sf-ade-rs, #sf_ade_rs_list .sf-ade-pin-rs')));
+        };
+        var sezioneAdeCompilata = function() {
+            return campiAdeCompilabili().some(function(el) {
+                if (!el) return false;
+                if (el.type === 'checkbox') return !!el.checked;
+                return String(el.value || '').trim() !== '';
+            });
+        };
+        // Il codice fiscale dell'Inserimento viene copiato nel campo Codice
+        // Fiscale della sezione ADE solo quando almeno un campo dell'ADE è
+        // compilato. Un codice diverso scritto a mano nell'ADE resta com'è.
         var sincronizzaCfAde = function() {
             if (!sfCf || !sfAdeCf) return;
             var v = String(sfCf.value || '').trim();
             var attuale = String(sfAdeCf.value || '').trim();
-            if (attuale === '' || attuale === ultimoCfInserimento) sfAdeCf.value = v;
-            ultimoCfInserimento = v;
+            if (!sezioneAdeCompilata()) {
+                if (ultimoCfCopiato !== '' && attuale === ultimoCfCopiato) sfAdeCf.value = '';
+                if (attuale === '' || attuale === ultimoCfCopiato) ultimoCfCopiato = '';
+                return;
+            }
+            if (attuale === '' || attuale === ultimoCfCopiato) {
+                sfAdeCf.value = v;
+                ultimoCfCopiato = v;
+            } else {
+                ultimoCfCopiato = '';
+            }
         };
-        // Il campo ADE si compila da solo quando nella parte Inserimento ci
-        // sono codice fiscale, cognome e nome: appena i tre campi sono pieni
-        // (anche mentre si scrive l'ultimo), il codice fiscale viene copiato.
-        var sincronizzaCfAdeSeCompleto = function() {
-            var cog = document.getElementById('sf_cognome');
-            var nom = document.getElementById('sf_nome');
-            if (!sfCf || !cog || !nom) return;
-            if (!String(sfCf.value || '').trim()) return;
-            if (!String(cog.value || '').trim()) return;
-            if (!String(nom.value || '').trim()) return;
-            sincronizzaCfAde();
-        };
-        if (sfCf) {
-            sfCf.addEventListener('input', sincronizzaCfAdeSeCompleto);
-            sfCf.addEventListener('blur', sincronizzaCfAdeSeCompleto);
-        }
-        var sfCognomeEl = document.getElementById('sf_cognome');
-        var sfNomeEl = document.getElementById('sf_nome');
-        if (sfCognomeEl) sfCognomeEl.addEventListener('input', sincronizzaCfAdeSeCompleto);
-        if (sfNomeEl) sfNomeEl.addEventListener('input', sincronizzaCfAdeSeCompleto);
+        // Eventi che arrivano dagli input del form: copre anche le righe
+        // Ragione Sociale aggiunte dopo l'apertura della finestra.
+        sff.addEventListener('input', sincronizzaCfAde);
+        sff.addEventListener('change', sincronizzaCfAde);
         // Copre anche i valori scritti dai suggerimenti (scelta con il mouse)
-        sff.addEventListener('click', function() { setTimeout(sincronizzaCfAdeSeCompleto, 0); });
+        // e le righe Ragione Sociale aggiunte o rimosse.
+        sff.addEventListener('click', function() { setTimeout(sincronizzaCfAde, 0); });
 
         if (sfCf) setupCfAutocomplete(sfCf, sff, {
             tipo: 'pf',
@@ -5385,7 +5427,7 @@ function openModal(type, id) {
                 var n = document.getElementById('sf_nome');
                 if (c) c.value = p.cognome || '';
                 if (n) n.value = p.nome || '';
-                sincronizzaCfAdeSeCompleto();
+                sincronizzaCfAde();
             }
         });
     }
