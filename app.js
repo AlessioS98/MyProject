@@ -2352,15 +2352,15 @@ function aggiornaAvvisoDuplicato(form, sezione, avvisoId, getDati, getId) {
     var salvaBtn = form.querySelector('button[type="submit"]');
     if (esistente) {
         var cfTrovato = esistente.codice_fiscale ? ' (CF ' + escapeTestoScheda(esistente.codice_fiscale) + ')' : '';
-        // Pulsante per visualizzare la scheda già esistente che ha bloccato il
+        // Pulsante per modificare la scheda già esistente che ha bloccato il
         // salvataggio.
-        var azioneApri = sezione === 'deleghe' ? 'view-delega'
-            : sezione === 'verifiche' ? 'view-verifica'
-            : 'view-servizio-firma';
+        var azioneApri = sezione === 'deleghe' ? 'edit-delega'
+            : sezione === 'verifiche' ? 'edit-verifica'
+            : 'edit-servizio-firma';
         box.innerHTML = '<i class="fas fa-exclamation-triangle"></i>' +
             '<span class="scheda-duplicata-testo"><strong>' + nomeSchedaSezione(sezione) + ' già esistente' + cfTrovato + '.</strong> ' +
             'Esiste già una scheda con questi dati: il salvataggio è bloccato. Modifica quella esistente oppure cambia i dati.</span>' +
-            '<button type="button" class="btn btn-outline btn-sm scheda-duplicata-apri" data-action="' + azioneApri + '" data-id="' + esistente.id + '" title="Visualizza la scheda esistente"><i class="fas fa-eye"></i> Visualizza scheda</button>';
+            '<button type="button" class="btn btn-outline btn-sm scheda-duplicata-apri" data-action="' + azioneApri + '" data-id="' + esistente.id + '" title="Modifica la scheda esistente"><i class="fas fa-pen"></i> Modifica scheda</button>';
         box.hidden = false;
         if (salvaBtn) salvaBtn.disabled = true;
     } else {
