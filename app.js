@@ -3498,9 +3498,9 @@ function renderVerifiche() {
         return '<tr>' +
             '<td><strong>' + esc(getVerificaLabel(v)) + '</strong></td>' +
             '<td>' + cellaDataScadenza(v.data_prossima_verifica, 'Prossima verifica scaduta') + '</td>' +
-            '<td>' + cellaDataScadenza(v.data_fine_monitoraggio, 'Fine monitoraggio scaduta') + '</td>' +
             '<td>' + formatDate(v.data_cessazione) + '</td>' +
             '<td>' + formatDate(v.data_fine_mandato) + '</td>' +
+            '<td>' + cellaDataScadenza(v.data_fine_monitoraggio, 'Fine monitoraggio scaduta') + '</td>' +
             '<td><div class="td-actions">' +
             '<button type="button" data-action="view-verifica" data-id="' + v.id + '" title="Dettagli"><i class="fas fa-eye"></i></button>' +
             '</div></td></tr>';
